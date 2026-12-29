@@ -426,6 +426,8 @@ function runSuite() {
     terrain,
     coastDist,
     defenseModifier: new Float32Array(mw * mh),
+    landmassIdGrid: new Int32Array(mw * mh).fill(0),
+    landmasses: [],
     totalLandPixels: 8 * 24,
     seed: 1,
     bounds: { minLon: 0, maxLon: 10, minLat: 0, maxLat: 10 },

@@ -1,0 +1,814 @@
+# PHASE 6: COMPLETE GAMEPLAY FIDELITY AUDIT, REFERENCE ANALYSIS & MECHANICS RESTORATION
+
+## 1. PHASE 6 OBJECTIVE
+
+Phase 5 is approved based on its reported implementation and test results. Its remaining performance spikes must stay on the technical issue list and must not be forgotten.
+
+However, Phase 6 has a different priority.
+
+**Before introducing another major layer of AI complexity, we must establish that the existing game accurately reproduces the actual gameplay of the reference game, Crore (Worldsimulator Blitz).**
+
+The primary objective is to make the existing gameplay behave as closely as possible to the reference game in every important respect.
+
+I do not want a game that merely looks like the reference, or one that has similar features but fundamentally different mechanics.
+
+I want the underlying gameplay to match:
+
+- How nations expand their territories.
+- How quickly territorial expansion happens.
+- How troop numbers increase.
+- How troops are allocated and consumed.
+- How gold is generated and spent.
+- How countries attack and defend.
+- How battles affect territorial ownership.
+- How countries select their targets.
+- How neighbouring territories are captured.
+- How the game progresses from its beginning to its conclusion.
+- How the visual animations represent the actual gameplay simulation.
+
+**The reference game is the authority. The existing implementation is not the authority.**
+
+Do not assume that an existing mechanic is correct simply because it works without errors.
+
+---
+
+# 2. FIRST TASK: CONDUCT A COMPLETE REFERENCE GAMEPLAY AUDIT
+
+Before modifying gameplay code, thoroughly examine the reference game.
+
+Use the available reference game, gameplay recordings, screenshots and previously supplied materials.
+
+If additional access to the reference game is available, observe and test its mechanics directly.
+
+Do not rely exclusively on visual impressions or assumptions.
+
+Study the game under different conditions:
+
+1. A newly started match.
+2. A country with very few troops.
+3. A country with a large army.
+4. A country surrounded by weak neighbours.
+5. A country surrounded by stronger neighbours.
+6. A country defending against an invasion.
+7. A country attacking another country.
+8. A country expanding in multiple directions.
+9. A country with limited gold.
+10. A country with substantial gold.
+11. A country that has lost most of its territory.
+12. A country that controls a large portion of the map.
+
+Observe how the gameplay changes under each condition.
+
+### Record the following measurements
+
+For every important mechanic, identify:
+
+- Initial value.
+- Growth rate.
+- Maximum or minimum limits, if any.
+- Update frequency.
+- Conditions that trigger changes.
+- Conditions that stop changes.
+- Dependencies on troop numbers, gold, territory or other variables.
+- Differences between player-controlled and AI-controlled countries.
+
+Where exact values cannot be determined, perform controlled observations and estimate the behaviour.
+
+Clearly distinguish between confirmed mechanics, measured estimates and unknown mechanics.
+
+Never invent a reference value and present it as an observed fact.
+
+---
+
+# 3. TERRITORIAL EXPANSION: HIGHEST PRIORITY
+
+This is the most important gameplay system to reproduce correctly.
+
+The territorial expansion system must closely match the actual reference game.
+
+Do not implement a generic territory-growth algorithm simply because it is easier.
+
+### 3.1 Expansion behaviour
+
+Study exactly how a country's territory expands.
+
+Determine:
+
+- Whether expansion happens continuously or in discrete steps.
+- How expansion begins.
+- How the expanding border moves.
+- Whether expansion starts from one location or multiple locations.
+- How the game selects the next territory or direction.
+- Whether neighbouring territories influence expansion.
+- Whether expansion follows borders, terrain, distance or other conditions.
+- How a country expands when surrounded by several neighbouring countries.
+- How expansion behaves when there is very little available territory.
+- How expansion behaves when a country has access to a large unclaimed area.
+
+Reproduce the observed behaviour rather than creating a visually attractive but mechanically different system.
+
+### 3.2 Expansion speed must depend on troops
+
+One of the most important characteristics to reproduce is the relationship between available troops and territorial expansion speed.
+
+Study this relationship carefully.
+
+A country with more available troops should expand faster when the reference game demonstrates that behaviour.
+
+Test different troop levels and compare their expansion rates.
+
+For example, observe the difference between:
+
+- A country with 100 troops.
+- A country with 500 troops.
+- A country with 1,000 troops.
+- A country with 5,000 troops.
+- A country with 10,000 troops.
+
+These are test scenarios, not assumed reference-game thresholds.
+
+Determine whether expansion speed scales linearly, progressively, logarithmically, through thresholds, or according to another mechanism.
+
+Do not arbitrarily select a formula.
+
+### 3.3 Expansion acceleration
+
+Reproduce the reference game's acceleration behaviour.
+
+When a country gains additional troops, its territorial expansion should respond according to the actual reference mechanics.
+
+This means:
+
+- More available troops must produce the correct expansion acceleration.
+- The acceleration must be consistent with the reference.
+- Expansion must not become excessively fast at high troop counts.
+- Expansion must not become unnecessarily slow at low troop counts.
+- Expansion must respond correctly when troops are transferred, lost or committed to combat.
+
+### 3.4 Expansion animation
+
+The visual expansion must accurately represent the underlying territorial simulation.
+
+Reproduce:
+
+- The speed of the advancing border.
+- The shape of the expanding territory.
+- The smoothness of border movement.
+- The way territory fills or changes ownership.
+- The relationship between troop strength and visible expansion speed.
+- The behaviour of expanding borders near other countries.
+- The appearance of competing territorial advances.
+
+Avoid sudden ownership changes, unnatural polygon jumps, flickering borders and disconnected expansion effects unless they are present in the reference.
+
+**Important:** Do not confuse animation speed with actual gameplay speed. The simulation itself must operate correctly. The animation should display the actual simulation results.
+
+### 3.5 Expansion consistency
+
+Run controlled comparisons between the reference and the existing implementation.
+
+For identical starting conditions, compare:
+
+- Territory gained over time.
+- Average border movement speed.
+- Number of territories acquired.
+- Expansion direction.
+- Expansion behaviour under different troop levels.
+- Time required to capture a comparable area.
+
+The objective is to reproduce the reference game's actual expansion behaviour, not merely approximate its appearance.
+
+---
+
+# 4. TROOP GENERATION AND MILITARY ECONOMY
+
+The troop system must be audited from beginning to end.
+
+### 4.1 Troop growth
+
+Determine exactly how countries generate new troops.
+
+Investigate:
+
+- Initial troop counts.
+- Natural troop generation.
+- Troop generation frequency.
+- Troop growth rates.
+- Whether troop generation depends on territory.
+- Whether gold affects troop generation.
+- Whether buildings or upgrades affect troop generation.
+- Whether troop generation changes with country size.
+- Whether there are maximum troop limits.
+- Whether different countries follow different growth rules.
+
+Reproduce the reference behaviour.
+
+Do not introduce additional growth formulas without evidence.
+
+### 4.2 Troop allocation
+
+Determine how troops are distributed between:
+
+- Territorial expansion.
+- Defence.
+- Offensive attacks.
+- Reinforcements.
+- Reserve forces.
+- Other military activities present in the reference.
+
+Understand whether the game uses a fixed allocation, dynamic allocation, percentage-based allocation or another system.
+
+Make sure the total troop count is always accounted for.
+
+There must be no unexplained troop duplication, disappearing troops or inconsistent military statistics.
+
+### 4.3 Troop consumption
+
+Determine exactly when and how troops are consumed.
+
+Test:
+
+- Expanding into unclaimed territory.
+- Attacking another country.
+- Defending against an invasion.
+- Losing battles.
+- Winning battles.
+- Transferring troops.
+- Cancelling or redirecting an action, if supported.
+
+The military system must use consistent accounting.
+
+A country must not magically gain or lose troops because of animation updates or unrelated AI calculations.
+
+### 4.4 Military scaling
+
+Test the same military actions with different army sizes.
+
+Check whether the strength of an army influences:
+
+- Expansion speed.
+- Attack effectiveness.
+- Defence effectiveness.
+- Capture speed.
+- Battle outcomes.
+- Reinforcement effectiveness.
+
+Reproduce the actual relationships observed in the reference.
+
+---
+
+# 5. GOLD, INCOME AND ECONOMIC MECHANICS
+
+The economy is another major part of gameplay and must not be approximated.
+
+Audit:
+
+### 5.1 Gold generation
+
+Determine:
+
+- Initial gold.
+- Passive gold income.
+- Income generation frequency.
+- Whether territory produces income.
+- Whether population or troops influence income.
+- Whether buildings generate additional income.
+- Whether upgrades affect income.
+- Whether income changes as a country expands.
+- Whether different countries have different economic conditions.
+
+### 5.2 Gold expenditure
+
+Identify every mechanism that consumes gold.
+
+For each expenditure, determine:
+
+- Cost.
+- Timing.
+- Conditions.
+- Whether costs increase progressively.
+- Whether the action can be cancelled.
+- Whether the purchase has an immediate or gradual effect.
+
+### 5.3 Economic balance
+
+Check whether gold generation and expenditure match the reference.
+
+Avoid:
+
+- Excessively generous income.
+- Unnecessarily slow economic progression.
+- Infinite money exploits.
+- Incorrect purchase costs.
+- Purchases that fail to affect gameplay.
+- Economic systems that operate independently of the actual simulation.
+
+Compare the economic progression of similarly situated countries in both games.
+
+---
+
+# 6. WARFARE AND COUNTRY-TO-COUNTRY INTERACTION
+
+Audit the entire combat system.
+
+Do not limit the investigation to whether countries can attack one another.
+
+Study how the reference game handles an entire conflict.
+
+### 6.1 Attack initiation
+
+Determine:
+
+- How attacks are initiated.
+- How targets are selected.
+- Whether countries attack adjacent nations only.
+- Whether multiple attacks can happen simultaneously.
+- Whether an attack requires a minimum troop strength.
+- How troops are committed.
+- Whether the attacking country retains a defensive reserve.
+- How the attack progresses.
+
+### 6.2 Battle mechanics
+
+Investigate:
+
+- How opposing troop counts interact.
+- How casualties are calculated.
+- Whether combat happens continuously or in discrete updates.
+- Whether troop strength affects battle duration.
+- How reinforcements influence ongoing battles.
+- How a battle ends.
+- How territory changes ownership after a successful attack.
+- What happens when the attacker loses.
+
+Reproduce the reference's actual combat resolution.
+
+Do not replace its mechanics with an unrelated generic battle system.
+
+### 6.3 Defensive behaviour
+
+Countries must defend themselves intelligently according to the reference game's mechanics.
+
+Study:
+
+- How a country detects an incoming attack.
+- How quickly it responds.
+- How troops are redirected.
+- How defensive forces are distributed.
+- Whether it prioritizes threatened borders.
+- How it responds when attacked from multiple directions.
+- How it behaves when its military strength is insufficient.
+
+### 6.4 Complete elimination
+
+Determine exactly how a country is eliminated.
+
+Investigate:
+
+- What happens to its remaining troops.
+- What happens to its gold.
+- How its territory changes ownership.
+- Whether neighbouring countries receive territory differently.
+- Whether the elimination triggers any additional gameplay effects.
+
+Ensure that eliminated countries cannot continue producing troops, generating income, attacking or performing other actions.
+
+---
+
+# 7. AI GAMEPLAY: CORRECT THE EXISTING BEHAVIOUR FIRST
+
+Do not immediately introduce another massive AI architecture.
+
+First, determine whether the existing AI behaves like the reference.
+
+Every country should follow the same underlying gameplay rules as the player unless the reference explicitly gives AI countries different mechanics.
+
+### 7.1 Basic AI decision-making
+
+Investigate how the reference selects targets and decides when to expand.
+
+The AI must correctly evaluate:
+
+- Its own troop strength.
+- Its available reserves.
+- Its neighbouring countries.
+- The military strength of potential opponents.
+- Its territorial position.
+- Its economic condition.
+- Nearby opportunities for expansion.
+- Incoming threats.
+
+### 7.2 Strategic priorities
+
+Implement or correct strategic behaviour according to the reference.
+
+The following are important strategic behaviours to investigate and reproduce where supported:
+
+**Defence**
+- Avoid leaving important borders completely undefended.
+- Maintain sufficient defensive forces.
+- React to incoming attacks.
+- Prioritize immediate threats.
+- Avoid unnecessary offensive commitments when under serious threat.
+
+**Expansion**
+- Expand when opportunities are available.
+- Prefer favourable expansion opportunities.
+- Avoid repeatedly attempting impossible expansions.
+- Use available troops effectively.
+- Avoid remaining inactive when expansion is possible.
+
+**Attacking weak neighbours**
+- Recognize vulnerable neighbouring countries.
+- Consider attacking countries with substantially weaker military strength.
+- Take advantage of countries already weakened by another conflict.
+- Finish off weakened opponents when strategically advantageous.
+- Avoid wasting troops on attacks that cannot realistically succeed.
+
+**Survival**
+- Avoid unnecessary wars against significantly stronger countries.
+- Recover after suffering military losses.
+- Rebuild military strength when necessary.
+- Avoid repeatedly making decisions that lead to immediate elimination.
+
+These behaviours must be based on measurable game conditions, not arbitrary random decisions.
+
+### 7.3 Avoid artificial intelligence behaviour
+
+The AI should not:
+
+- Randomly attack without a valid reason.
+- Constantly switch targets.
+- Send all its troops into one attack without considering defence.
+- Remain inactive despite having favourable expansion opportunities.
+- Ignore an invasion.
+- Attack countries that are overwhelmingly stronger without a strategic reason.
+- Continue actions after a country has been eliminated.
+
+The AI should behave consistently and intelligently, not simply appear active.
+
+**Important:** This section is about correcting the existing AI's gameplay fidelity. More advanced strategic features should remain separate until the baseline is validated.
+
+---
+
+# 8. TERRITORIAL OWNERSHIP AND MAP ACCURACY
+
+Audit the map and territorial ownership system.
+
+Ensure that:
+
+- Every territory has a valid owner.
+- Ownership changes are correctly registered.
+- Borders accurately represent ownership.
+- Expansion does not create gaps or overlaps.
+- Countries do not acquire disconnected territory unless the reference permits it.
+- Territory captured in combat is correctly transferred.
+- Eliminated countries disappear from ownership calculations.
+- Map rendering and simulation ownership remain synchronized.
+
+Investigate whether the reference uses grid-based, pixel-based, polygon-based or another territorial system.
+
+Do not change the existing architecture unnecessarily, but correct any limitations that prevent accurate gameplay reproduction.
+
+---
+
+# 9. GAME SPEED AND TIME-BASED MECHANICS
+
+Gameplay speed is fundamental.
+
+Compare the reference and existing game under identical conditions.
+
+Measure:
+
+- Time required for initial expansion.
+- Time required for troop generation.
+- Time required to accumulate gold.
+- Time required to initiate and complete battles.
+- Time required to capture territory.
+- Time required for a country to become dominant.
+- Time required for a typical match to conclude.
+
+Check the behaviour at different game-speed settings, if supported.
+
+The simulation must remain consistent when the game is paused, resumed or accelerated.
+
+Do not allow animation frame rate to determine the underlying game economy or military progression.
+
+Use deterministic simulation updates where practical.
+
+A 60 FPS display and a 30 FPS display should not produce fundamentally different gameplay outcomes.
+
+---
+
+# 10. CLASSIC MODE MUST BE THE REFERENCE FIDELITY STANDARD
+
+Classic mode must reproduce the original game as closely as possible.
+
+This is not the place to experiment with additional AI complexity or alternative gameplay systems.
+
+Preserve existing functionality that already matches the reference.
+
+Correct functionality that does not.
+
+Do not:
+
+- Change the economy just to make matches more interesting.
+- Increase troop generation simply to make the game faster.
+- Introduce new attack formulas without evidence.
+- Change expansion behaviour based on personal preference.
+- Add artificial balancing rules that do not exist in the reference.
+- Remove working features unnecessarily.
+
+The goal is fidelity, not redesign.
+
+---
+
+# 11. ADVANCED MODE MUST REMAIN SEPARATE
+
+Advanced mode can eventually introduce more sophisticated strategic AI and additional gameplay improvements.
+
+However, it must use the validated core mechanics as its foundation.
+
+The underlying systems should be shared where appropriate:
+
+- Territorial ownership.
+- Troop generation.
+- Military accounting.
+- Economy.
+- Combat resolution.
+- Expansion mechanics.
+
+Advanced mode may have additional AI decision-making, but it must not accidentally introduce different troop or economy calculations unless explicitly intended.
+
+Do not allow improvements to Advanced mode to break Classic mode.
+
+---
+
+# 12. CREATE A MEASURABLE GAMEPLAY FIDELITY BASELINE
+
+This is mandatory.
+
+Before changing the existing gameplay systems, create a reference-versus-implementation comparison.
+
+Develop a structured document containing the following:
+
+| Gameplay system | Reference behaviour | Current implementation | Difference | Required correction |
+|---|---|---|---|---|
+| Territorial expansion | Measured behaviour | Measured behaviour | Quantified difference | Required change |
+| Expansion speed | Measured rate | Measured rate | Difference | Required change |
+| Troop generation | Measured rate | Measured rate | Difference | Required change |
+| Troop allocation | Observed rules | Existing rules | Difference | Required change |
+| Gold income | Measured rate | Measured rate | Difference | Required change |
+| Gold expenditure | Observed costs | Existing costs | Difference | Required change |
+| Combat | Observed mechanics | Existing mechanics | Difference | Required change |
+| Defence | Observed behaviour | Existing behaviour | Difference | Required change |
+| AI decisions | Observed behaviour | Existing behaviour | Difference | Required change |
+| Elimination | Observed mechanics | Existing mechanics | Difference | Required change |
+
+Do not fill this table with assumptions.
+
+Use actual observations, code inspection and controlled tests.
+
+For every measurable mechanic, record:
+
+- Test conditions.
+- Initial state.
+- Elapsed time.
+- Result.
+- Reference result.
+- Implementation result.
+- Percentage difference.
+
+Where exact reference measurements are unavailable, label the result as an estimate.
+
+---
+
+# 13. CONTROLLED TESTING AND VALIDATION
+
+Create repeatable gameplay test scenarios.
+
+Both games should be tested under equivalent starting conditions.
+
+### Required tests
+
+**Test A: Low troop expansion**
+
+Compare how quickly a weak country expands.
+
+**Test B: High troop expansion**
+
+Compare the expansion rate of a country with a substantially larger army.
+
+**Test C: Troop generation**
+
+Compare troop growth over identical time intervals.
+
+**Test D: Economy**
+
+Compare gold accumulation and spending.
+
+**Test E: Offensive warfare**
+
+Compare the behaviour of two countries engaging in combat.
+
+**Test F: Defensive warfare**
+
+Test a country responding to an invasion.
+
+**Test G: Multiple neighbouring countries**
+
+Test territorial expansion when several potential neighbours are available.
+
+**Test H: Weak neighbour elimination**
+
+Observe whether a country can effectively exploit a weakened neighbour.
+
+**Test I: Multiple simultaneous conflicts**
+
+Compare how countries manage multiple threats.
+
+**Test J: Complete match progression**
+
+Compare the overall progression of a match, from initial expansion through territorial dominance and elimination.
+
+### Validation requirements
+
+For each test:
+
+1. Record the reference behaviour.
+2. Record the current implementation.
+3. Identify the difference.
+4. Correct the underlying mechanic.
+5. Repeat the test.
+6. Verify that the change did not break another system.
+
+Do not declare a mechanic fixed merely because it works in one test.
+
+---
+
+# 14. PERFORMANCE AND TECHNICAL CORRECTNESS
+
+Phase 5 is approved, but its remaining performance spikes must remain on the technical issue list.
+
+Gameplay fidelity must not come at the expense of performance.
+
+Investigate:
+
+- Excessive simulation updates.
+- Unnecessary AI calculations.
+- Repeated territorial geometry calculations.
+- Inefficient rendering.
+- Unnecessary memory allocations.
+- Expensive collision or neighbour checks.
+- Synchronization problems between simulation and rendering.
+- Performance degradation as the number of countries decreases or increases.
+
+Ensure that:
+
+- The game remains responsive.
+- Simulation timing remains stable.
+- Expansion animations remain smooth.
+- AI decisions do not freeze the game.
+- Large troop counts do not cause uncontrolled performance degradation.
+- Pausing and resuming do not corrupt simulation state.
+
+Preserve the Phase 5 improvements.
+
+Do not remove optimizations simply to make implementation easier.
+
+---
+
+# 15. CODEBASE AUDIT AND IMPLEMENTATION RULES
+
+Before modifying anything:
+
+1. Inspect the complete existing project structure.
+2. Identify the main simulation engine.
+3. Identify territorial ownership logic.
+4. Identify expansion calculations.
+5. Identify troop generation and allocation.
+6. Identify economic calculations.
+7. Identify combat calculations.
+8. Identify AI decision-making.
+9. Identify rendering and animation systems.
+10. Identify the existing testing infrastructure.
+
+Trace how these systems communicate.
+
+Avoid making isolated changes without understanding their dependencies.
+
+### Important implementation rules
+
+- Preserve existing working functionality.
+- Avoid unnecessary rewrites.
+- Do not duplicate simulation systems.
+- Do not introduce conflicting calculations.
+- Keep gameplay logic separate from rendering logic.
+- Use centralized and consistent game-state calculations.
+- Keep Classic and Advanced mode behaviour appropriately isolated.
+- Add regression tests for corrected mechanics.
+- Document important formulas and assumptions.
+- Avoid hardcoding values without reference evidence.
+
+If a mechanic is unclear, investigate further rather than guessing.
+
+If the reference cannot be accessed for a particular mechanic, document that limitation and use the best available evidence.
+
+---
+
+# 16. IMPLEMENTATION PRIORITY
+
+Work in the following order.
+
+**Priority 1: Territorial expansion**
+
+Establish accurate territorial ownership, expansion behaviour, expansion speed and troop-dependent acceleration.
+
+**Priority 2: Troop mechanics**
+
+Correct troop generation, allocation, consumption and military accounting.
+
+**Priority 3: Economy**
+
+Correct gold generation, expenditure and economic progression.
+
+**Priority 4: Warfare**
+
+Correct attacks, defence, battle resolution, reinforcements and elimination.
+
+**Priority 5: Existing AI behaviour**
+
+Correct target selection, defensive responses, expansion decisions and survival behaviour.
+
+**Priority 6: Timing and simulation consistency**
+
+Ensure that all gameplay systems progress at the correct rate.
+
+**Priority 7: Visual fidelity**
+
+Synchronize territorial animations and visual effects with the validated simulation.
+
+**Priority 8: Performance and regression testing**
+
+Preserve Phase 5 improvements and resolve the remaining performance spikes.
+
+Do not start another major AI-complexity expansion before the core fidelity work is completed.
+
+---
+
+# 17. PHASE 6 COMPLETION CRITERIA
+
+Phase 6 cannot be considered complete simply because the game runs without errors.
+
+The following conditions must be satisfied:
+
+1. Territorial expansion behaves consistently with the reference.
+2. Expansion speed responds correctly to troop strength.
+3. Expansion acceleration matches observed reference behaviour.
+4. Troop generation and military accounting are correct.
+5. Gold income and expenditure match reference mechanics.
+6. Combat and territorial capture behave correctly.
+7. Defensive behaviour is consistent with the reference.
+8. Existing AI decisions reproduce the reference's fundamental behaviour.
+9. Eliminated countries are properly removed from the simulation.
+10. Game-speed changes do not distort simulation mechanics.
+11. Visual expansion accurately represents actual gameplay.
+12. Phase 5 optimizations remain intact.
+13. No major regression has been introduced.
+14. Controlled comparison tests demonstrate measurable improvement.
+
+Provide a final report containing:
+
+- Reference gameplay observations.
+- Original implementation measurements.
+- Identified discrepancies.
+- Changes implemented.
+- Files and systems modified.
+- Before-and-after test results.
+- Remaining known discrepancies.
+- Performance issues still outstanding.
+- A clear assessment of Classic mode fidelity.
+
+Do not claim 100% fidelity without sufficient evidence.
+
+---
+
+# FINAL DIRECTIVE
+
+The most important instruction for this phase is:
+
+**STOP ADDING COMPLEXITY AND START MATCHING THE REFERENCE.**
+
+I would rather have a relatively simple game whose territorial expansion, troop growth, gold generation, military mechanics and overall gameplay closely reproduce Crore than a sophisticated game with advanced AI that behaves fundamentally differently.
+
+Do not prioritize the number of features implemented.
+
+Prioritize the accuracy of the features that already exist.
+
+Study the reference, measure the differences, correct the mechanics, and validate the results.
+
+Every major gameplay decision must be supported by reference observations or clearly documented evidence.
+
+The final objective is straightforward:
+
+**When I play Classic mode and compare it directly with Crore under equivalent conditions, the gameplay should feel and behave as though I am playing the same game, not a different game inspired by it.**

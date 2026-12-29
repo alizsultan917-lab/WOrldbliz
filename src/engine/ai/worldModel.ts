@@ -1,5 +1,6 @@
 import { BLITZ_ERAS } from '../../data/blitzEras';
 import { BLITZ_COMBAT_CONFIG, BLITZ_GROWTH_CONFIG } from '../../config/blitzConfig';
+import { SeededRNG } from '../rng';
 import type { BlitzConfig, BlitzMapData, ExpansionWave, Nation, PlacedBuilding } from '../../types/blitz';
 import type { NationDoctrineProfile } from '../../types/diplomacy';
 
@@ -17,6 +18,46 @@ export interface Front {
   anchor: [number, number]; // representative click/seed target on b's border
   avgTerrainCost: number; // mean defenseModifier across cells
   bunkerCoverage: number; // 0..1 fraction of front within defender bunker/SAM radius
+  strategicValue: number; // composite importance (length, buildings, terrain/bunker accessibility)
+  enemyConcentration: number; // estimated defender troops concentrated near this front
+  accessType: 'land';
+}
+
+export interface AccessibilityInfo {
+  reachable: boolean;
+  mode: 'land' | 'sea' | 'none';
+  etaSeconds: number;
+  avgTerrainCost: number;
+  frontCount: number;
+}
+
+/**
+ * Shared movement-cost function (seconds per coarse grid step) used by Dijkstra ETA
+ * and accessibility queries so pathfinding and AI travel estimates stay consistent.
+ */
+export function movementStepCost(params: {
+  nextIsLand: boolean;
+  nextIsWater: boolean;
+  curIsWater: boolean;
+  isOwnLand: boolean;
+  isAlliedLand: boolean;
+  isFreeLand: boolean;
+  terrainCost: number;
+  landBaseSecPerCell: number;
+  seaSecPerCell: number;
+}): number {
+  if (params.nextIsLand && !params.curIsWater) {
+    if (params.isOwnLand) return 0.04;
+    if (params.isAlliedLand) return 0.12;
+    if (params.isFreeLand) return params.landBaseSecPerCell * params.terrainCost * 0.65;
+    return params.landBaseSecPerCell * params.terrainCost * 1.15;
+  }
+  if (params.nextIsWater && !params.nextIsLand) {
+    const embarkDelay = !params.curIsWater ? 2.2 : 0;
+    return embarkDelay + params.seaSecPerCell;
+  }
+  const beachDelay = params.curIsWater ? 1.0 : 0;
+  return beachDelay + params.landBaseSecPerCell * params.terrainCost;
 }
 
 export interface TileCostCellInput {
@@ -74,10 +115,15 @@ export interface ForecastResult {
   troopsLost: number;
   defenderTroopsLost: number;
   secondsTaken: number;
+  breakthroughSeconds: number;
+  enemyReinforcement: number;
+  attackerRemainingTroops: number;
+  counterattackRisk: number;
   effectiveAttack: number;
   effectiveDefense: number;
   winProbability: number;
   buildingsAtRisk: number;
+  samplesRun: number;
 }
 
 export interface ThreatAssessment {
@@ -87,7 +133,11 @@ export interface ThreatAssessment {
   militaryPower: number;
   intent: number;
   availability: number;
-  threat: number;
+  enemyConcentrationNearBorder: number;
+  immediateThreat: number;
+  longTermRisk: number;
+  rawThreat: number;
+  threat: number; // temporally smoothed EMA threat
 }
 
 export interface WorldModelHost {
@@ -104,6 +154,10 @@ export interface WorldModelHost {
   getActiveWarsWith: (nationId: number) => number[];
   getRelationStats: (fromId: number, toId: number) => { hostility: number; trust: number };
   getProfile: (nationId: number) => NationDoctrineProfile;
+  /** Optional: troops currently attacking targetId from attackerId (waves + boats + planes). */
+  getIncomingHostileTroops?: (attackerId: number, targetId: number) => number;
+  /** Optional: recent growth/aggression momentum for geopolitical risk assessment. */
+  getRecentExpansionRate?: (nationId: number) => number;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -123,6 +177,7 @@ export class WorldModel {
   private etaMatrix: Float32Array;
   private maxNations: number;
   private dijkstraDirty: Uint8Array;
+  private lastDijkstraTime: Float32Array;
   private dijkstraCursor = 0;
 
   // Connected fronts per attacker nation id
@@ -136,12 +191,19 @@ export class WorldModel {
   private coastCellsByNation = new Map<number, number[]>();
   private coastDirty = new Set<number>();
   private allCoastsBuilt = false;
+  private lastCoastRebuildTime = -999;
 
   // Reusable Dijkstra scratch buffers (zero per-call allocation!)
   private readonly distBuf: Float32Array;
   private readonly closedBuf: Uint8Array;
   private readonly heapNodes: Int32Array;
   private readonly heapDists: Float32Array;
+
+  // Temporal smoothing cache for threat assessments (prevents wild tick-to-tick swings)
+  private smoothedThreats = new Map<
+    string,
+    { value: number; immediate: number; longTerm: number; updatedAt: number }
+  >();
 
   // Fitted steepness constant k for winProbability = 1 / (1 + exp(-k * ln(effAtk / effDef)))
   public static readonly FORECAST_WIN_K = 2.65;
@@ -195,6 +257,8 @@ export class WorldModel {
     this.etaMatrix.fill(Infinity);
     this.dijkstraDirty = new Uint8Array(this.maxNations);
     this.dijkstraDirty.fill(1);
+    this.lastDijkstraTime = new Float32Array(this.maxNations);
+    this.lastDijkstraTime.fill(-999);
 
     this.distBuf = new Float32Array(total);
     this.closedBuf = new Uint8Array(total);
@@ -225,27 +289,43 @@ export class WorldModel {
     if (nextOwner >= 0 && nextOwner < this.maxNations) this.dijkstraDirty[nextOwner] = 1;
   }
 
+  public syncElapsedSeconds(sec: number): void {
+    this.host.elapsedSeconds = sec;
+  }
+
   public markAllDirty(): void {
     this.frontsDirty = true;
     this.allCoastsBuilt = false;
     this.dijkstraDirty.fill(1);
+    this.lastDijkstraTime.fill(-999);
+    this.lastCoastRebuildTime = -999;
+  }
+
+  public resetThreatSmoothing(): void {
+    this.smoothedThreats.clear();
   }
 
   /**
    * Synchronize coarse owners & rebuild connected fronts + time-sliced Dijkstra ETA tables
    * within a tight per-frame time budget.
    */
-  public tick(maxBudgetMs = 0.85, forceFull = false): void {
+  public tick(maxBudgetMs = 0.85, forceFull = false, runDijkstra = true): void {
     const startMs = performance.now();
-    this.ensureAllCoastsBuilt();
+    const now = this.host.elapsedSeconds;
+
+    if (!this.allCoastsBuilt || forceFull || (this.coastDirty.size > 0 && now - this.lastCoastRebuildTime >= 1.25)) {
+      this.ensureAllCoastsBuilt();
+    }
 
     if (
       forceFull ||
-      (this.frontsDirty && this.host.elapsedSeconds - this.lastFrontRebuildTime >= 0.45) ||
-      this.frontsByNation.size === 0
+      (this.frontsDirty && now - this.lastFrontRebuildTime >= 1.1) ||
+      this.lastFrontRebuildTime < 0
     ) {
       this.rebuildFronts();
     }
+
+    if (!runDijkstra) return;
 
     const nCount = this.host.nations.length;
     if (nCount > this.maxNations) {
@@ -254,11 +334,14 @@ export class WorldModel {
       this.etaMatrix.fill(Infinity);
       this.dijkstraDirty = new Uint8Array(this.maxNations);
       this.dijkstraDirty.fill(1);
+      this.lastDijkstraTime = new Float32Array(this.maxNations);
+      this.lastDijkstraTime.fill(-999);
     }
 
     // Refresh coarse ownership grid cheaply on demand when running Dijkstra updates
     let refreshedCoarse = false;
-    const maxUpdates = forceFull ? nCount : 3;
+    const maxUpdates = forceFull ? nCount : 1;
+    const minNationCooldown = forceFull ? 0 : 3.0;
     let updates = 0;
 
     for (let step = 0; step < nCount && updates < maxUpdates; step++) {
@@ -269,12 +352,14 @@ export class WorldModel {
         continue;
       }
       if (!forceFull && !this.dijkstraDirty[nid]) continue;
+      if (!forceFull && now - this.lastDijkstraTime[nid] < minNationCooldown) continue;
       if (!refreshedCoarse) {
         this.syncCoarseOwners();
         refreshedCoarse = true;
       }
       this.runDijkstraForNation(nid);
       this.dijkstraDirty[nid] = 0;
+      this.lastDijkstraTime[nid] = now;
       updates++;
       if (!forceFull && performance.now() - startMs >= maxBudgetMs) {
         this.dijkstraCursor = (nid + 1) % nCount;
@@ -306,10 +391,12 @@ export class WorldModel {
       }
       this.coastDirty.clear();
       this.allCoastsBuilt = true;
+      this.lastCoastRebuildTime = this.host.elapsedSeconds;
       return;
     }
 
     if (this.coastDirty.size === 0) return;
+    this.lastCoastRebuildTime = this.host.elapsedSeconds;
     // Rebuild only dirty nations with coastal pixels inside bounded nation bounding sweep or full coastal pass
     const { width, height } = this.host.map;
     const { ownerGrid, nations } = this.host;
@@ -463,6 +550,23 @@ export class WorldModel {
       const pairFronts: Front[] = [];
       let segIdx = 0;
 
+      // Spatial hash bucket (cell size = connectDist) keeps connected-component clustering O(n)
+      const bucketSize = Math.max(1, Math.ceil(connectDist));
+      const buckets = new Map<number, number[]>();
+      const bKey = (bx: number, by: number) => (by << 12) | (bx & 0xfff);
+      for (let i = 0; i < n; i++) {
+        const pIdx = pts[i];
+        const bx = ((pIdx % width) / bucketSize) | 0;
+        const by = (((pIdx / width) | 0) / bucketSize) | 0;
+        const bk = bKey(bx, by);
+        let list = buckets.get(bk);
+        if (!list) {
+          list = [];
+          buckets.set(bk, list);
+        }
+        list.push(i);
+      }
+
       for (let i = 0; i < n; i++) {
         if (visited[i]) continue;
         visited[i] = 1;
@@ -474,17 +578,24 @@ export class WorldModel {
           const cIdx = pts[ci];
           const cx = cIdx % width;
           const cy = (cIdx / width) | 0;
-          for (let j = 0; j < n; j++) {
-            if (visited[j]) continue;
-            const jIdx = pts[j];
-            const jx = jIdx % width;
-            const jy = (jIdx / width) | 0;
-            const dx = jx - cx;
-            const dy = jy - cy;
-            if (dx * dx + dy * dy <= connectDist2) {
-              visited[j] = 1;
-              q.push(j);
-              comp.push(jIdx);
+          const cbx = (cx / bucketSize) | 0;
+          const cby = (cy / bucketSize) | 0;
+          for (let oy = -1; oy <= 1; oy++) {
+            for (let ox = -1; ox <= 1; ox++) {
+              const list = buckets.get(bKey(cbx + ox, cby + oy));
+              if (!list) continue;
+              for (let li = 0; li < list.length; li++) {
+                const j = list[li];
+                if (visited[j]) continue;
+                const jIdx = pts[j];
+                const dx = (jIdx % width) - cx;
+                const dy = ((jIdx / width) | 0) - cy;
+                if (dx * dx + dy * dy <= connectDist2) {
+                  visited[j] = 1;
+                  q.push(j);
+                  comp.push(jIdx);
+                }
+              }
             }
           }
         }
@@ -528,21 +639,56 @@ export class WorldModel {
           }
         }
         const anchor: [number, number] = [anchorIdx % width, (anchorIdx / width) | 0];
+        const avgTerrainCost = terrSum / comp.length;
+        const bunkerCoverage = bunkHits / comp.length;
+        const frontLen = comp.length * stride;
+
+        // Compute strategic value & local enemy troop concentration once per front rebuild
+        const defNation = nations[b];
+        const nearR2 = Math.max(36, frontLen * 1.2) ** 2;
+        let nearBldgValue = 0;
+        if (defNation) {
+          for (let bi = 0; bi < buildings.length; bi++) {
+            const bd = buildings[bi];
+            if (bd.ownerId !== b) continue;
+            const dx = bd.x - anchor[0];
+            const dy = bd.y - anchor[1];
+            if (dx * dx + dy * dy <= nearR2) {
+              nearBldgValue += bd.type === 'city' || bd.type === 'factory' ? 18 : bd.type === 'launchpad' ? 28 : 10;
+            }
+          }
+        }
+        let activeFrontPressure = 0;
+        for (let wi = 0; wi < this.host.waves.length; wi++) {
+          const w = this.host.waves[wi];
+          if (w.active && w.ownerId === b && w.targetId === a) activeFrontPressure += w.troops;
+        }
+        const defDensity = defNation ? defNation.troops / Math.max(1, defNation.pixels) : 0;
+        const enemyConcentration = Math.round(defDensity * frontLen + activeFrontPressure);
+        const resistancePenalty = avgTerrainCost * (1 + bunkerCoverage * 0.85);
+        const strategicValue = Math.max(
+          1,
+          (Math.min(180, frontLen * 1.15) + Math.min(90, nearBldgValue) + (defNation && defNation.pixels < 180 ? 35 : 0)) /
+            Math.max(0.75, resistancePenalty)
+        );
 
         const front: Front = {
           id: `${a}>${b}#${segIdx++}`,
           a,
           b,
           cells: comp,
-          length: comp.length * stride,
+          length: frontLen,
           anchor,
-          avgTerrainCost: terrSum / comp.length,
-          bunkerCoverage: bunkHits / comp.length,
+          avgTerrainCost,
+          bunkerCoverage,
+          strategicValue,
+          enemyConcentration,
+          accessType: 'land',
         };
         pairFronts.push(front);
       }
 
-      // Sort largest connected front first so primary fronts have stable indices
+      // Sort largest/most valuable connected front first so primary fronts have stable indices
       pairFronts.sort((f1, f2) => f2.length - f1.length);
       for (let k = 0; k < pairFronts.length; k++) {
         pairFronts[k].id = `${a}>${b}#${k}`;
@@ -558,14 +704,14 @@ export class WorldModel {
   }
 
   public getFrontsForNation(nationId: number): Front[] {
-    if (this.frontsByNation.size === 0 && this.host.nations.some((n) => n?.alive)) {
+    if (this.lastFrontRebuildTime < 0 && this.host.nations.some((n) => n?.alive)) {
       this.rebuildFronts();
     }
     return this.frontsByNation.get(nationId) ?? [];
   }
 
   public getFrontsBetween(a: number, b: number): Front[] {
-    if (this.frontsByNation.size === 0 && this.host.nations.some((n) => n?.alive)) {
+    if (this.lastFrontRebuildTime < 0 && this.host.nations.some((n) => n?.alive)) {
       this.rebuildFronts();
     }
     return this.frontsByPair.get(`${a}>${b}`) ?? [];
@@ -714,26 +860,17 @@ export class WorldModel {
         if (!nextIsLand && !nextIsWater) continue;
 
         const nextOwner = this.coarseOwner[ni];
-        let stepSec: number;
-        if (nextIsLand && !curIsWater) {
-          if (nextOwner === srcId) {
-            stepSec = 0.04;
-          } else if (nextOwner >= 0 && this.host.isSameOrAllied(srcId, nextOwner)) {
-            stepSec = 0.12;
-          } else if (nextOwner < 0) {
-            stepSec = landBaseSecPerCell * this.coarseTerrainCost[ni] * 0.65;
-          } else {
-            stepSec = landBaseSecPerCell * this.coarseTerrainCost[ni] * 1.15;
-          }
-        } else if (nextIsWater && !nextIsLand) {
-          // Sea transition: add coastal embarkation delay when stepping from land into water
-          const embarkDelay = !curIsWater ? 2.2 : 0;
-          stepSec = embarkDelay + seaSecPerCell;
-        } else {
-          // Beach landing transition (water -> land) or mixed coastal cell
-          const beachDelay = curIsWater ? 1.0 : 0;
-          stepSec = beachDelay + landBaseSecPerCell * this.coarseTerrainCost[ni];
-        }
+        const stepSec = movementStepCost({
+          nextIsLand,
+          nextIsWater,
+          curIsWater,
+          isOwnLand: nextOwner === srcId,
+          isAlliedLand: nextOwner >= 0 && this.host.isSameOrAllied(srcId, nextOwner),
+          isFreeLand: nextOwner < 0,
+          terrainCost: this.coarseTerrainCost[ni],
+          landBaseSecPerCell,
+          seaSecPerCell,
+        });
 
         const nd = curD + stepSec * DIRS[d][2];
         if (nd < dist[ni]) {
@@ -745,22 +882,166 @@ export class WorldModel {
   }
 
   /** Travel ETA in seconds from nation `i` to nation `j` via land terrain & sea lanes. */
-  public eta(i: number, j: number): number {
+  public eta(i: number, j: number, allowSyncRecompute = true): number {
     if (i === j) return 0;
     if (i < 0 || j < 0 || i >= this.host.nations.length || j >= this.host.nations.length) return Infinity;
-    if (this.dijkstraDirty[i]) {
+    const neverComputed = this.lastDijkstraTime[i] < 0;
+    if (allowSyncRecompute && (neverComputed || this.dijkstraDirty[i])) {
       this.syncCoarseOwners();
       this.runDijkstraForNation(i);
       this.dijkstraDirty[i] = 0;
+      this.lastDijkstraTime[i] = this.host.elapsedSeconds;
     }
-    return this.etaMatrix[i * this.maxNations + j] ?? Infinity;
+    const cached = this.etaMatrix[i * this.maxNations + j];
+    if (Number.isFinite(cached)) return cached;
+    if (!allowSyncRecompute && neverComputed) {
+      const a = this.host.nations[i];
+      const b = this.host.nations[j];
+      if (a && b && a.alive && b.alive) {
+        // Temporary geometric fallback until time-sliced Dijkstra completes for nation `i`
+        return Math.hypot(a.x - b.x, a.y - b.y) / 18;
+      }
+    }
+    return cached ?? Infinity;
+  }
+
+  /** Terrain- and sea-aware geographical accessibility summary from nation `a` to nation `b`. */
+  public getAccessibility(aId: number, bId: number): AccessibilityInfo {
+    const fronts = this.getFrontsBetween(aId, bId);
+    const etaSec = this.eta(aId, bId, false);
+    if (fronts.length > 0) {
+      let terrSum = 0;
+      for (let i = 0; i < fronts.length; i++) terrSum += fronts[i].avgTerrainCost;
+      return {
+        reachable: true,
+        mode: 'land',
+        etaSeconds: Number.isFinite(etaSec) ? etaSec : 2.0,
+        avgTerrainCost: terrSum / fronts.length,
+        frontCount: fronts.length,
+      };
+    }
+    if (Number.isFinite(etaSec) && etaSec < 180) {
+      const aCoast = this.getCoastalCells(aId).length > 0;
+      const bCoast = this.getCoastalCells(bId).length > 0;
+      return {
+        reachable: aCoast && bCoast,
+        mode: aCoast && bCoast ? 'sea' : 'none',
+        etaSeconds: etaSec,
+        avgTerrainCost: 1.15,
+        frontCount: 0,
+      };
+    }
+    return { reachable: false, mode: 'none', etaSeconds: Infinity, avgTerrainCost: Infinity, frontCount: 0 };
   }
 
   /**
    * Batch combat forecast over a specific `Front` and committed troop count,
    * using the exact `tileCost` formula plus defender losses, growth curve, and reinforcement flow.
+   * Never mutates simulation state.
    */
   public forecast(front: Front, commitTroops: number): ForecastResult {
+    return this.runSingleForecastSample(front, commitTroops, 1.0, 1.0, 1.0, 24, 1);
+  }
+
+  /**
+   * Lightweight seeded Monte Carlo combat forecast over a `Front`.
+   * Runs `samples` simulations using the shared `tileCost` rule with controlled battlefield
+   * uncertainty and aggregates outcomes without mutating any game state.
+   */
+  public forecastMonteCarlo(
+    front: Front,
+    commitTroops: number,
+    options?: { samples?: number; seed?: number; horizonSec?: number }
+  ): ForecastResult {
+    const samples = Math.max(1, Math.min(64, Math.floor(options?.samples ?? 6)));
+    const horizonSec = options?.horizonSec ?? 24;
+    if (samples === 1) {
+      return this.runSingleForecastSample(front, commitTroops, 1.0, 1.0, 1.0, horizonSec, 1);
+    }
+
+    const baseSeed =
+      options?.seed ??
+      ((this.host.config.seed ^ Math.imul(front.a + 1, 73856093) ^ Math.imul(front.b + 1, 19349663)) >>> 0);
+    const rng = new SeededRNG(baseSeed);
+
+    let sumCells = 0;
+    let sumAtkLoss = 0;
+    let sumDefLoss = 0;
+    let sumSec = 0;
+    let sumBtSec = 0;
+    let btHits = 0;
+    let sumReinf = 0;
+    let sumRem = 0;
+    let sumCounter = 0;
+    let sumEffAtk = 0;
+    let sumEffDef = 0;
+    let sumLogWin = 0;
+    let wins = 0;
+    let buildingsAtRisk = 0;
+
+    const target = this.host.nations[front.b];
+    const btTargetCells = target ? Math.max(8, Math.round(target.pixels * 0.25)) : 20;
+
+    for (let s = 0; s < samples; s++) {
+      const defVar = rng.range(0.88, 1.12);
+      const reinfVar = rng.range(0.8, 1.2);
+      const atkVar = rng.range(0.9, 1.1);
+      const r = this.runSingleForecastSample(front, commitTroops, atkVar, defVar, reinfVar, horizonSec, 1);
+      sumCells += r.cellsTaken;
+      sumAtkLoss += r.troopsLost;
+      sumDefLoss += r.defenderTroopsLost;
+      sumSec += r.secondsTaken;
+      if (Number.isFinite(r.breakthroughSeconds)) {
+        sumBtSec += r.breakthroughSeconds;
+        btHits++;
+      }
+      sumReinf += r.enemyReinforcement;
+      sumRem += r.attackerRemainingTroops;
+      sumCounter += r.counterattackRisk;
+      sumEffAtk += r.effectiveAttack;
+      sumEffDef += r.effectiveDefense;
+      sumLogWin += r.winProbability;
+      buildingsAtRisk = r.buildingsAtRisk;
+      // Empirical victory: took breakthrough territory with positive exchange or eliminated defender
+      const eliminated = target ? r.cellsTaken >= target.pixels * 0.92 : false;
+      if (eliminated || (r.cellsTaken >= btTargetCells && r.defenderTroopsLost >= r.troopsLost * 0.72)) {
+        wins++;
+      }
+    }
+
+    const empWin = wins / samples;
+    const avgLogWin = sumLogWin / samples;
+    // Blend calibrated logistic prior with Monte Carlo empirical hit rate
+    const winProbability = clamp(avgLogWin * 0.55 + empWin * 0.45, 0.01, 0.99);
+
+    return {
+      frontId: front.id,
+      commitTroops,
+      cellsTaken: sumCells / samples,
+      troopsLost: sumAtkLoss / samples,
+      defenderTroopsLost: sumDefLoss / samples,
+      secondsTaken: sumSec / samples,
+      breakthroughSeconds: btHits > 0 ? sumBtSec / btHits : Infinity,
+      enemyReinforcement: sumReinf / samples,
+      attackerRemainingTroops: sumRem / samples,
+      counterattackRisk: clamp(sumCounter / samples, 0, 1),
+      effectiveAttack: sumEffAtk / samples,
+      effectiveDefense: sumEffDef / samples,
+      winProbability,
+      buildingsAtRisk,
+      samplesRun: samples,
+    };
+  }
+
+  private runSingleForecastSample(
+    front: Front,
+    commitTroops: number,
+    atkMult: number,
+    defMult: number,
+    reinfMult: number,
+    maxHorizon: number,
+    samplesRun: number
+  ): ForecastResult {
     const atk = this.host.nations[front.a];
     const def = this.host.nations[front.b];
     if (!atk || !def || !atk.alive || !def.alive || commitTroops <= BLITZ_COMBAT_CONFIG.minActiveWaveTroops) {
@@ -771,15 +1052,19 @@ export class WorldModel {
         troopsLost: 0,
         defenderTroopsLost: 0,
         secondsTaken: 0,
+        breakthroughSeconds: Infinity,
+        enemyReinforcement: 0,
+        attackerRemainingTroops: atk && atk.alive ? atk.troops : 0,
+        counterattackRisk: 0,
         effectiveAttack: 0,
         effectiveDefense: 1,
         winProbability: 0,
         buildingsAtRisk: 0,
+        samplesRun,
       };
     }
 
     const resScale = BLITZ_COMBAT_CONFIG.resScaleBySize[this.host.config.worldSize] ?? 0.11;
-    const widthFactor = BLITZ_COMBAT_CONFIG.frontWidthFactorBySize[this.host.config.worldSize] ?? 10.5;
     const eraGrow = BLITZ_ERAS[this.host.config.startingEra].growthMult;
 
     let simWave = commitTroops;
@@ -788,6 +1073,9 @@ export class WorldModel {
     let simDefPixels = Math.max(1, def.pixels);
     let cellsTaken = 0;
     let sec = 0;
+    let enemyReinforcement = 0;
+    const btThreshold = Math.max(8, Math.round(simDefPixels * 0.25));
+    let breakthroughSeconds = Infinity;
 
     // Count defender buildings near the front corridor for tactical value / resistance
     let buildingsAtRisk = 0;
@@ -801,13 +1089,23 @@ export class WorldModel {
       }
     }
 
+    // Factor in nearby allied reserves that could reinforce defender during the horizon
+    let allyReservePotential = 0;
+    for (let i = 0; i < def.allies.length; i++) {
+      const ally = this.host.nations[def.allies[i]];
+      if (ally && ally.alive && ally.id !== atk.id) {
+        allyReservePotential += ally.troops * 0.08;
+      }
+    }
+
     const batchDt = 0.5;
-    const maxHorizon = 24;
     const costOut: TileCostOut = { troopCost: 0, defenderLoss: 0 };
     const startBunkerFrac = front.bunkerCoverage;
+    const effAtkBonus = Math.max(0.2, atk.attackBonus * atkMult);
+    const effDefBonus = Math.max(0.2, def.defenseBonus * defMult);
 
     while (sec < maxHorizon && simWave > BLITZ_COMBAT_CONFIG.minActiveWaveTroops && simDefPixels > 0) {
-      // Defender natural troop growth during combat batch (bounded by remaining territory capacity)
+      // Defender natural troop growth + fractional ally reinforcement trickle during combat batch
       const capScale = simDefPixels / Math.max(1, def.pixels);
       const effCap = Math.max(BLITZ_GROWTH_CONFIG.baseTroopCap, def.troopCap * capScale);
       if (simDefTroops < effCap) {
@@ -817,32 +1115,41 @@ export class WorldModel {
             BLITZ_GROWTH_CONFIG.coeff * Math.pow(Math.max(1, simDefTroops), BLITZ_GROWTH_CONFIG.exponent)) *
           (1 - ratio) *
           def.growthBonus *
-          eraGrow;
-        simDefTroops = Math.min(effCap, simDefTroops + rate * batchDt);
+          eraGrow *
+          reinfMult;
+        const added = Math.min(effCap - simDefTroops, (rate + allyReservePotential * 0.04) * batchDt);
+        simDefTroops += added;
+        enemyReinforcement += added;
       }
 
-      // Compute war advance speed matching computeFrontDepthRate()
-      const burn = Math.max(
-        BLITZ_COMBAT_CONFIG.warFloorTroopsPerSec,
-        simWave * BLITZ_COMBAT_CONFIG.warBurnFrac
+      // Compute war advance speed matching BlitzSimulation.computeFrontDepthRate()
+      const ratioAdv = clamp(
+        Math.sqrt(Math.max(100, simWave) / Math.max(100, simDefTroops)),
+        0.45,
+        2.4
       );
+      const burn =
+        (BLITZ_COMBAT_CONFIG.warFloorTroopsPerSec + simWave * BLITZ_COMBAT_CONFIG.warBurnFrac) *
+        ratioAdv;
       const simRatio = Math.max(
         BLITZ_COMBAT_CONFIG.minTroopRatio,
         Math.min(BLITZ_COMBAT_CONFIG.maxTroopRatio, simDefTroops / Math.max(1, simAtkHome + simWave))
       );
       const defDensity = Math.max(0.5, simDefTroops / Math.max(1, simDefPixels));
       const estTileCost = Math.max(
-        1.5,
+        0.8,
         ((BLITZ_COMBAT_CONFIG.warTileBaseCost * resScale + defDensity * BLITZ_COMBAT_CONFIG.defenderDensityWeight) *
           front.avgTerrainCost *
           (1 + startBunkerFrac * 0.5) *
-          def.defenseBonus *
+          effDefBonus *
           simRatio) /
-          Math.max(0.2, atk.attackBonus)
+          effAtkBonus
       );
-      const rawCellsPerSec = Math.min(
-        BLITZ_COMBAT_CONFIG.warMaxRateBySize[this.host.config.worldSize] ?? 600,
-        (burn / estTileCost) * (widthFactor / 10.5)
+      const warMaxCap = BLITZ_COMBAT_CONFIG.warMaxRateBySize[this.host.config.worldSize] ?? 920;
+      const rawRate = burn / estTileCost;
+      const rawCellsPerSec = Math.max(
+        28,
+        warMaxCap * (1 - Math.exp(-rawRate / (warMaxCap * 1.3)))
       );
       const batchCells = Math.max(1, Math.min(simDefPixels, Math.round(rawCellsPerSec * batchDt)));
 
@@ -852,8 +1159,8 @@ export class WorldModel {
 
       if (bunkerTiles > 0) {
         tileCost(
-          { troops: simAtkHome, attackBonus: atk.attackBonus },
-          { troops: simDefTroops, pixels: simDefPixels, defenseBonus: def.defenseBonus },
+          { troops: simAtkHome, attackBonus: effAtkBonus },
+          { troops: simDefTroops, pixels: simDefPixels, defenseBonus: effDefBonus },
           simWave,
           { isFreeOrScorched: false, isTribe: false, terrainMod: front.avgTerrainCost, hasBunker: true, resScale },
           costOut
@@ -865,14 +1172,15 @@ export class WorldModel {
         simDefPixels = Math.max(0, simDefPixels - affordableBunker);
         if (affordableBunker < bunkerTiles) {
           sec += batchDt * (affordableBunker / Math.max(1, batchCells));
+          if (!Number.isFinite(breakthroughSeconds) && cellsTaken >= btThreshold) breakthroughSeconds = sec;
           break;
         }
       }
 
       if (plainTiles > 0 && simDefPixels > 0) {
         tileCost(
-          { troops: simAtkHome, attackBonus: atk.attackBonus },
-          { troops: simDefTroops, pixels: simDefPixels, defenseBonus: def.defenseBonus },
+          { troops: simAtkHome, attackBonus: effAtkBonus },
+          { troops: simDefTroops, pixels: simDefPixels, defenseBonus: effDefBonus },
           simWave,
           { isFreeOrScorched: false, isTribe: false, terrainMod: front.avgTerrainCost, hasBunker: false, resScale },
           costOut
@@ -884,22 +1192,33 @@ export class WorldModel {
         simDefPixels = Math.max(0, simDefPixels - affordablePlain);
         if (affordablePlain < plainTiles) {
           sec += batchDt * (affordablePlain / Math.max(1, batchCells));
+          if (!Number.isFinite(breakthroughSeconds) && cellsTaken >= btThreshold) breakthroughSeconds = sec;
           break;
         }
       }
 
       sec += batchDt;
+      if (!Number.isFinite(breakthroughSeconds) && cellsTaken >= btThreshold) {
+        breakthroughSeconds = sec;
+      }
     }
 
     const troopsLost = Math.max(0, commitTroops - Math.max(0, simWave));
-    const defenderTroopsLost = Math.max(0, def.troops - simDefTroops);
+    const defenderTroopsLost = Math.max(0, def.troops + enemyReinforcement - simDefTroops);
+    const attackerRemainingTroops = Math.max(0, simAtkHome + Math.max(0, simWave));
+
+    // Counterattack risk rises when defender survives stronger than remaining attacker
+    const counterattackRisk = clamp(
+      simDefTroops / Math.max(200, attackerRemainingTroops + 150) * 0.65 + (simWave <= 60 ? 0.15 : 0),
+      0.02,
+      0.98
+    );
 
     // Compute calibrated winProbability = 1 / (1 + exp(-k * ln(effectiveAttack / effectiveDefense)))
-    // Incorporates remaining momentum, front bunker/terrain hardening, and full-conquest ratio
-    const effectiveAttack = commitTroops * atk.attackBonus * (1 + Math.min(0.45, front.length / 400));
+    const effectiveAttack = commitTroops * effAtkBonus * (1 + Math.min(0.45, front.length / 400));
     const effectiveDefense =
-      Math.max(120, def.troops * 0.72 + simDefPixels * 1.1) *
-      def.defenseBonus *
+      Math.max(120, (def.troops + enemyReinforcement * 0.35) * 0.72 + simDefPixels * 1.1) *
+      effDefBonus *
       front.avgTerrainCost *
       (1 + startBunkerFrac * 0.65);
 
@@ -913,10 +1232,15 @@ export class WorldModel {
       troopsLost,
       defenderTroopsLost,
       secondsTaken: sec,
+      breakthroughSeconds,
+      enemyReinforcement,
+      attackerRemainingTroops,
+      counterattackRisk,
       effectiveAttack,
       effectiveDefense,
       winProbability,
       buildingsAtRisk,
+      samplesRun,
     };
   }
 
@@ -943,43 +1267,135 @@ export class WorldModel {
   }
 
   /**
-   * Threat `j -> i` using true Dijkstra/Sea `eta(j, i)` (never centroid Euclidean distance).
+   * Temporally smoothed threat `attackerId -> targetId` using true Dijkstra/Sea `eta`,
+   * distinguishing immediate active military danger from longer-term geopolitical risk.
    */
   public assessThreat(attackerId: number, targetId: number): ThreatAssessment {
     const atk = this.host.nations[attackerId];
     const tgt = this.host.nations[targetId];
     if (!atk || !tgt || !atk.alive || !tgt.alive || attackerId === targetId) {
-      return { attackerId, targetId, etaSeconds: Infinity, militaryPower: 0, intent: 0, availability: 0, threat: 0 };
+      return {
+        attackerId,
+        targetId,
+        etaSeconds: Infinity,
+        militaryPower: 0,
+        intent: 0,
+        availability: 0,
+        enemyConcentrationNearBorder: 0,
+        immediateThreat: 0,
+        longTermRisk: 0,
+        rawThreat: 0,
+        threat: 0,
+      };
     }
     if (this.host.isSameOrAllied(attackerId, targetId)) {
-      return { attackerId, targetId, etaSeconds: this.eta(attackerId, targetId), militaryPower: 0, intent: 0, availability: 0, threat: 0 };
+      return {
+        attackerId,
+        targetId,
+        etaSeconds: this.eta(attackerId, targetId, false),
+        militaryPower: 0,
+        intent: 0,
+        availability: 0,
+        enemyConcentrationNearBorder: 0,
+        immediateThreat: 0,
+        longTermRisk: 0,
+        rawThreat: 0,
+        threat: 0,
+      };
     }
 
-    const etaSec = this.eta(attackerId, targetId);
+    const etaSec = this.eta(attackerId, targetId, false);
     if (!Number.isFinite(etaSec) || etaSec > 180) {
-      return { attackerId, targetId, etaSeconds: etaSec, militaryPower: 0, intent: 0, availability: 0, threat: 0 };
+      return {
+        attackerId,
+        targetId,
+        etaSeconds: etaSec,
+        militaryPower: 0,
+        intent: 0,
+        availability: 0,
+        enemyConcentrationNearBorder: 0,
+        immediateThreat: 0,
+        longTermRisk: 0,
+        rawThreat: 0,
+        threat: 0,
+      };
     }
 
     const rel = this.host.getRelationStats(attackerId, targetId);
     const atkProf = this.host.getProfile(attackerId);
     const atWar = this.host.getActiveWarsWith(attackerId).includes(targetId);
     const underTruce = this.host.isTruceActive(attackerId, targetId);
+    const incomingTroops = this.host.getIncomingHostileTroops?.(attackerId, targetId) ?? 0;
+    const expansionBoost = clamp(this.host.getRecentExpansionRate?.(attackerId) ?? 0, 0, 0.45);
+
+    // Border concentration summed across actual shared fronts (tgt <- atk)
+    const fronts = this.getFrontsBetween(targetId, attackerId);
+    let enemyConcentrationNearBorder = 0;
+    for (let i = 0; i < fronts.length; i++) {
+      enemyConcentrationNearBorder += fronts[i].enemyConcentration;
+    }
+    const borderFactor = fronts.length > 0 ? clamp(0.85 + enemyConcentrationNearBorder / Math.max(1000, atk.troops * 1.4), 0.85, 1.35) : 0.72;
 
     const militaryPower = atk.troops * (0.72 + 0.28 * atk.attackBonus);
-    const opportunityOfTarget = clamp((atk.troops / Math.max(150, tgt.troops) - 0.85) * 0.35 + (1 - tgt.troops / Math.max(1, tgt.troopCap)) * 0.2, 0, 0.45);
-    const base = 0.22 + (atkProf.traits.aggression / 100) * 0.28;
+    const opportunityOfTarget = clamp(
+      (atk.troops / Math.max(150, tgt.troops) - 0.85) * 0.35 + (1 - tgt.troops / Math.max(1, tgt.troopCap)) * 0.2,
+      0,
+      0.45
+    );
+    const doctrineAggr = (atkProf.traits.aggression / 100) * 0.32;
+    const peacefulDamp = rel.trust >= 70 && rel.hostility < 20 && !atWar ? 0.52 : 1.0;
     const rawIntent =
-      base +
-      (rel.hostility / 100) * 0.42 -
-      (rel.trust / 100) * 0.32 +
-      opportunityOfTarget +
-      (atWar ? 0.5 : 0) -
-      (underTruce ? 0.65 : 0);
-    const intent = clamp(rawIntent, underTruce && !atWar ? 0.04 : 0.08, 1.0);
+      (0.18 +
+        doctrineAggr +
+        expansionBoost * 0.35 +
+        (rel.hostility / 100) * 0.46 -
+        (rel.trust / 100) * 0.34 +
+        opportunityOfTarget +
+        (atWar ? 0.5 : 0) -
+        (underTruce ? 0.65 : 0)) *
+      peacefulDamp;
+    const intent = clamp(rawIntent, underTruce && !atWar ? 0.03 : 0.06, 1.0);
     const availability = this.getAvailability(attackerId, targetId);
 
     const tau = 28; // decay constant in seconds of travel ETA
-    const threat = militaryPower * Math.exp(-etaSec / tau) * intent * availability;
+    const prox = Math.exp(-etaSec / tau);
+
+    // Immediate military danger: incoming waves/landings + active war pressure
+    const immediateThreat = incomingTroops * 1.35 + (atWar ? militaryPower * prox * availability * 0.65 : 0);
+    // Long-term geopolitical risk: strength, proximity, doctrine intent, border concentration, reserves
+    const longTermRisk = militaryPower * prox * intent * availability * borderFactor;
+    const rawThreat = immediateThreat + longTermRisk * 0.85;
+
+    // Temporal EMA smoothing: react faster when danger rises, decay smoothly when subsiding
+    const key = `${attackerId}>${targetId}`;
+    const now = this.host.elapsedSeconds;
+    const prev = this.smoothedThreats.get(key);
+    let smoothedThreat = rawThreat;
+    let smoothedImmediate = immediateThreat;
+    let smoothedLongTerm = longTermRisk;
+    if (prev) {
+      const dt = Math.max(0, Math.min(5, now - prev.updatedAt));
+      if (dt > 0.001) {
+        const riseTau = immediateThreat > prev.immediate ? 0.8 : 2.4;
+        const decayTau = 6.5;
+        const alpha = 1 - Math.exp(-dt / (rawThreat >= prev.value ? riseTau : decayTau));
+        smoothedThreat = prev.value + (rawThreat - prev.value) * alpha;
+        const alphaImm = 1 - Math.exp(-dt / (immediateThreat >= prev.immediate ? 0.5 : 3.5));
+        smoothedImmediate = prev.immediate + (immediateThreat - prev.immediate) * alphaImm;
+        const alphaLt = 1 - Math.exp(-dt / 4.8);
+        smoothedLongTerm = prev.longTerm + (longTermRisk - prev.longTerm) * alphaLt;
+      } else {
+        smoothedThreat = prev.value;
+        smoothedImmediate = prev.immediate;
+        smoothedLongTerm = prev.longTerm;
+      }
+    }
+    this.smoothedThreats.set(key, {
+      value: smoothedThreat,
+      immediate: smoothedImmediate,
+      longTerm: smoothedLongTerm,
+      updatedAt: now,
+    });
 
     return {
       attackerId,
@@ -988,7 +1404,11 @@ export class WorldModel {
       militaryPower,
       intent,
       availability,
-      threat,
+      enemyConcentrationNearBorder,
+      immediateThreat: smoothedImmediate,
+      longTermRisk: smoothedLongTerm,
+      rawThreat,
+      threat: smoothedThreat,
     };
   }
 
@@ -997,22 +1417,28 @@ export class WorldModel {
     for (const n of this.host.nations) {
       if (!n || !n.alive || n.id === targetId) continue;
       const t = this.assessThreat(n.id, targetId);
-      if (t.threat > 1) out.push(t);
+      if (t.threat > 1 || t.immediateThreat > 1) out.push(t);
     }
     out.sort((a, b) => b.threat - a.threat);
     return out;
   }
 
   /**
-   * Required home reserve:
-   *   reserveNeeded = max(minReserve * cap, (top1 + top2 threats) * doctrineCaution)
+   * Required home reserve combining immediate attack pressure and smoothed long-term threats:
+   *   reserveNeeded = max(hardFloor, minReserve * cap, (top1 + top2 threats) * doctrineCaution)
    */
-  public computeReserveNeeded(nationId: number, minReserveRatio: number, doctrineCaution: number): number {
+  public computeReserveNeeded(
+    nationId: number,
+    minReserveRatio: number,
+    doctrineCaution: number,
+    precomputedThreats?: ThreatAssessment[]
+  ): number {
     const n = this.host.nations[nationId];
     if (!n || !n.alive) return 0;
-    const threats = this.getAllThreatsAgainst(nationId);
-    const topTwo = (threats[0]?.threat ?? 0) + (threats[1]?.threat ?? 0);
-    const threatReserve = topTwo * 0.48 * clamp(doctrineCaution, 0.7, 1.55);
+    const threats = precomputedThreats ?? this.getAllThreatsAgainst(nationId);
+    const weightedThreat = (t?: ThreatAssessment) => (t ? t.immediateThreat * 0.72 + t.longTermRisk * 0.38 : 0);
+    const topTwo = weightedThreat(threats[0]) + weightedThreat(threats[1]);
+    const threatReserve = topTwo * clamp(doctrineCaution, 0.7, 1.55);
     const minCapReserve = minReserveRatio * n.troopCap * 0.72;
     const hardFloor = Math.min(n.troops, Math.max(150, n.troops * clamp(minReserveRatio, 0.16, 0.38)));
     return Math.min(n.troops, Math.round(Math.max(hardFloor, minCapReserve, Math.min(n.troopCap * 0.58, threatReserve))));

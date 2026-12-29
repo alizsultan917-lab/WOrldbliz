@@ -137,7 +137,8 @@ export interface DiplomaticMemoryEntry {
     | 'reconciliation'
     | 'proposal_rejected'
     | 'allegiance_switch'
-    | 'peace_signed';
+    | 'peace_signed'
+    | 'peace_withdrawn';
   impact: number; // negative = harmful, positive = helpful
   summary: string;
 }
@@ -352,6 +353,7 @@ export type DiplomaticEventType =
   | 'peace_proposed'
   | 'peace_accepted'
   | 'peace_rejected'
+  | 'peace_withdrawn'
   | 'mediation_attempted'
   | 'reconciliation_achieved'
   | 'treaty_signed'

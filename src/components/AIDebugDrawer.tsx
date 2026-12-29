@@ -102,7 +102,18 @@ export function AIDebugDrawer({ sim, onClose, onFocusNation, onLaunchSampleAttac
       {/* Header */}
       <div className="flex items-center justify-between px-3 py-2 border-b border-slate-800 bg-[#0F1E34]">
         <div>
-          <div className="text-xs font-bold text-[#F3C63F] tracking-wide uppercase">AI Decision Trace</div>
+          <div className="flex items-center gap-2">
+            <div className="text-xs font-bold text-[#F3C63F] tracking-wide uppercase">AI Decision Trace</div>
+            <span
+              className={`px-1.5 py-0.5 rounded text-[9px] font-mono-num font-bold uppercase ${
+                sim.gameplayMode === 'advanced'
+                  ? 'bg-emerald-900/80 text-emerald-300 border border-emerald-500/40'
+                  : 'bg-slate-800 text-slate-300 border border-slate-600/50'
+              }`}
+            >
+              {sim.gameplayMode}
+            </span>
+          </div>
           <div className="text-[10px] text-slate-400">
             Click any nation to inspect &amp; jump on the map ({traces.length} shown)
           </div>

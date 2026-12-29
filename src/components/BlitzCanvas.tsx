@@ -889,7 +889,7 @@ export const BlitzCanvas = React.forwardRef<BlitzCanvasHandle, BlitzCanvasProps>
           dirty.length = 0;
         }
 
-        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const dpr = Math.min(2.5, window.devicePixelRatio || 1);
         const cw = container.clientWidth;
         const ch = container.clientHeight;
         if (canvas.width !== Math.floor(cw * dpr) || canvas.height !== Math.floor(ch * dpr)) {
@@ -909,13 +909,108 @@ export const BlitzCanvas = React.forwardRef<BlitzCanvasHandle, BlitzCanvasProps>
         const { x: camX, y: camY, zoom } = camRef.current;
         const toScreen = (wx: number, wy: number): [number, number] => [camX + wx * zoom, camY + wy * zoom];
 
-        // 1. Crisp pixelated map layer
+        // 1. Crisp 1.5x map layer (smooth anti-moiré when zoomed far out, pixel-sharp close in)
         ctx.save();
         ctx.translate(camX, camY);
         ctx.scale(zoom, zoom);
-        ctx.imageSmoothingEnabled = false;
+        ctx.imageSmoothingEnabled = zoom < 0.72;
         ctx.drawImage(offRef.current, 0, 0);
         ctx.imageSmoothingEnabled = true;
+
+        // 1b. Live frontier shimmer trails shaped by the active Expansion Design
+        const invZoom = 1 / Math.max(0.6, zoom);
+        for (let ti = 0; ti < sim.captureTrails.length; ti++) {
+          const tr = sim.captureTrails[ti];
+          const t = tr.age / tr.duration;
+          const alpha = (1 - t) * 0.78;
+          if (alpha <= 0.03) continue;
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = tr.designId === 'coastal_ribbon' ? '#2DD4BF' : tr.designId === 'blitz_spearhead' ? '#F3C63F' : '#FFFFFF';
+          ctx.strokeStyle = tr.color;
+          ctx.lineWidth = Math.max(0.55, 1.0 * invZoom);
+          if (tr.designId === 'concentric_shockwave' || tr.designId === 'starburst_surge') {
+            ctx.beginPath();
+            ctx.arc(tr.x + 0.5, tr.y + 0.5, (1.1 + t * 2.2) * Math.max(0.7, invZoom * 0.65), 0, Math.PI * 2);
+            ctx.stroke();
+          } else if (tr.designId === 'diamond_phalanx' || tr.designId === 'hexagonal_lattice') {
+            const s = (1.5 + (1 - t) * 1.2) * Math.max(0.8, invZoom * 0.6);
+            ctx.beginPath();
+            ctx.moveTo(tr.x + 0.5, tr.y + 0.5 - s);
+            ctx.lineTo(tr.x + 0.5 + s, tr.y + 0.5);
+            ctx.lineTo(tr.x + 0.5, tr.y + 0.5 + s);
+            ctx.lineTo(tr.x + 0.5 - s, tr.y + 0.5);
+            ctx.closePath();
+            ctx.fill();
+          } else {
+            const sz = (1.4 + (1 - t) * 1.1) * Math.max(0.75, invZoom * 0.55);
+            ctx.fillRect(tr.x + 0.5 - sz * 0.5, tr.y + 0.5 - sz * 0.5, sz, sz);
+          }
+          ctx.restore();
+        }
+
+        // 1c. Scenario-specific Tactical Shockwaves & Perimeter Border Flashes (Nation Defeat & Landmass Conquest)
+        for (let si = 0; si < sim.shockwaves.length; si++) {
+          const sw = sim.shockwaves[si];
+          const t = Math.min(1, sw.age / sw.duration);
+          const easeOut = 1 - (1 - t) * (1 - t);
+          ctx.save();
+          if (sw.kind === 'landmass_conquest') {
+            // Triple brushed-gold & sky concentric shockwaves across the secured landmass
+            const rings = [
+              { delay: 0.0, col: sw.accentColor, lw: 3.2 },
+              { delay: 0.14, col: '#FFFFFF', lw: 2.2 },
+              { delay: 0.28, col: '#38BDF8', lw: 2.0 },
+            ];
+            for (const ring of rings) {
+              const rt = Math.max(0, Math.min(1, (t - ring.delay) / (1 - ring.delay)));
+              if (rt <= 0) continue;
+              ctx.globalAlpha = (1 - rt) * 0.92;
+              ctx.strokeStyle = ring.col;
+              ctx.lineWidth = ring.lw * Math.max(0.9, invZoom * 0.9);
+              ctx.beginPath();
+              ctx.arc(sw.x, sw.y, sw.radius * (0.25 + rt * 1.05), 0, Math.PI * 2);
+              ctx.stroke();
+            }
+            // Luminous gold coastline border sweep
+            if (sw.borderSamples && sw.borderSamples.length > 0) {
+              const flashAlpha = Math.sin(Math.min(1, t * 1.25) * Math.PI) * 0.9;
+              ctx.globalAlpha = Math.max(0, flashAlpha);
+              ctx.fillStyle = '#FEF08A';
+              const dotR = Math.max(1.4, 2.2 * invZoom);
+              for (let bi = 0; bi < sw.borderSamples.length; bi++) {
+                const [bx, by] = sw.borderSamples[bi];
+                ctx.fillRect(bx - dotR * 0.5, by - dotR * 0.5, dotR, dotR);
+              }
+            }
+          } else {
+            // Nation Defeat: crisp tactical shockwave + annexed perimeter border flash
+            ctx.globalAlpha = (1 - easeOut) * 0.9;
+            ctx.strokeStyle = sw.color;
+            ctx.lineWidth = 3.0 * Math.max(0.9, invZoom * 0.85);
+            ctx.beginPath();
+            ctx.arc(sw.x, sw.y, sw.radius * (0.2 + easeOut * 1.1), 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.globalAlpha = (1 - easeOut) * 0.85;
+            ctx.strokeStyle = sw.accentColor;
+            ctx.lineWidth = 1.6 * Math.max(0.85, invZoom * 0.8);
+            ctx.beginPath();
+            ctx.arc(sw.x, sw.y, sw.radius * (0.1 + easeOut * 0.82), 0, Math.PI * 2);
+            ctx.stroke();
+
+            if (sw.borderSamples && sw.borderSamples.length > 0 && t < 0.78) {
+              ctx.globalAlpha = (1 - t / 0.78) * 0.95;
+              ctx.fillStyle = '#FFFFFF';
+              const dotR = Math.max(1.3, 2.0 * invZoom);
+              for (let bi = 0; bi < sw.borderSamples.length; bi++) {
+                const [bx, by] = sw.borderSamples[bi];
+                ctx.fillRect(bx - dotR * 0.5, by - dotR * 0.5, dotR, dotR);
+              }
+            }
+          }
+          ctx.restore();
+        }
 
         // Subtle missile / artillery arcs in world space
         for (const m of sim.missiles) {
@@ -1063,6 +1158,33 @@ export const BlitzCanvas = React.forwardRef<BlitzCanvasHandle, BlitzCanvasProps>
           ctx.strokeText(fx.text, sx, sy - 10 - t * 24);
           ctx.fillStyle = fx.text.startsWith('-') ? '#FCA5A5' : '#FEF08A';
           ctx.fillText(fx.text, sx, sy - 10 - t * 24);
+          ctx.restore();
+        }
+
+        // Tactical shockwave callouts (Nation Defeat & Landmass Secured)
+        for (const sw of sim.shockwaves) {
+          const [sx, sy] = toScreen(sw.x, sw.y);
+          if (sx < -120 || sy < -80 || sx > cw + 120 || sy > ch + 80) continue;
+          const t = Math.min(1, sw.age / sw.duration);
+          const alpha = t < 0.15 ? t / 0.15 : t > 0.72 ? (1 - t) / 0.28 : 1;
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const driftY = sy - 12 - t * 22;
+          ctx.font = '800 12px "Cinzel", serif';
+          ctx.strokeStyle = 'rgba(6, 12, 24, 0.94)';
+          ctx.lineWidth = 3.6;
+          ctx.strokeText(sw.title, sx, driftY);
+          ctx.fillStyle = sw.kind === 'landmass_conquest' ? '#F3C63F' : '#FFFFFF';
+          ctx.fillText(sw.title, sx, driftY);
+          if (sw.subtitle) {
+            ctx.font = '700 10px "Manrope", sans-serif';
+            ctx.lineWidth = 2.8;
+            ctx.strokeText(sw.subtitle, sx, driftY + 14);
+            ctx.fillStyle = sw.kind === 'landmass_conquest' ? '#7DD3FC' : '#FDE68A';
+            ctx.fillText(sw.subtitle, sx, driftY + 14);
+          }
           ctx.restore();
         }
 
@@ -1482,7 +1604,13 @@ export const BlitzCanvas = React.forwardRef<BlitzCanvasHandle, BlitzCanvasProps>
       const mx = Math.max(0, Math.min(sim.map.width - 1, Math.floor(mp[0])));
       const my = Math.max(0, Math.min(sim.map.height - 1, Math.floor(mp[1])));
       const clickedOwner = sim.ownerGrid[my * sim.map.width + mx];
-      if (!sim.activeBuildSlot && clickedOwner >= 0 && clickedOwner !== sim.playerId) {
+      if (
+        sim.stage === 'PLAYING' &&
+        !sim.activeBuildSlot &&
+        clickedOwner >= 0 &&
+        clickedOwner !== sim.playerId &&
+        sim.nations[clickedOwner]?.alive
+      ) {
         onSelectNation?.(clickedOwner);
       }
       sim.clickMap(mp[0], mp[1]);
@@ -1492,12 +1620,13 @@ export const BlitzCanvas = React.forwardRef<BlitzCanvasHandle, BlitzCanvasProps>
 
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
+    if (sim.stage !== 'PLAYING') return;
     const mp = toMapCoords(e.clientX, e.clientY);
     if (!mp) return;
     const x = Math.max(0, Math.min(sim.map.width - 1, Math.floor(mp[0])));
     const y = Math.max(0, Math.min(sim.map.height - 1, Math.floor(mp[1])));
     const owner = sim.ownerGrid[y * sim.map.width + x];
-    if (owner >= 0 && owner !== sim.playerId) {
+    if (owner >= 0 && owner !== sim.playerId && sim.nations[owner]?.alive) {
       onRightClickNation?.(owner, e.clientX, e.clientY);
     }
   };

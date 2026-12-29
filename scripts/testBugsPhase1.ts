@@ -142,15 +142,22 @@ function findCoastPair(
 function testBug1EsbuildVersion(): void {
   const pkgPath = path.resolve(process.cwd(), 'package.json');
   const lockPath = path.resolve(process.cwd(), 'package-lock.json');
+  const esbuildPkgPath = path.resolve(process.cwd(), 'node_modules/esbuild/package.json');
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-  const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+  let installedEsbuild = '';
+  if (fs.existsSync(lockPath)) {
+    const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+    installedEsbuild = String(lock.packages?.['node_modules/esbuild']?.version || '');
+  } else if (fs.existsSync(esbuildPkgPath)) {
+    const esbuildPkg = JSON.parse(fs.readFileSync(esbuildPkgPath, 'utf8'));
+    installedEsbuild = String(esbuildPkg.version || '');
+  }
   const esbuildSpec = String(pkg.dependencies?.esbuild || pkg.devDependencies?.esbuild || '');
-  const lockedEsbuild = String(lock.packages?.['node_modules/esbuild']?.version || '');
-  const minorMatch = lockedEsbuild.match(/^0\.(\d+)\./);
+  const minorMatch = installedEsbuild.match(/^0\.(\d+)\./);
   const minor = minorMatch ? Number(minorMatch[1]) : 0;
   assert(
     !esbuildSpec.includes('0.25') && minor >= 27,
-    `Bug 1: esbuild updated beyond 0.25 (spec=${esbuildSpec}, lock=${lockedEsbuild})`
+    `Bug 1: esbuild updated beyond 0.25 (spec=${esbuildSpec}, installed=${installedEsbuild})`
   );
 }
 
@@ -851,6 +858,32 @@ function testBug12SamSkipsAllies(): void {
   );
 }
 
+function testPhase2GameplayModes(): void {
+  const classic = makeSim({ seed: 51 });
+  const explicitClassic = makeSim({ seed: 51, gameplayMode: 'classic' });
+  const advanced = makeSim({ seed: 51, gameplayMode: 'advanced' });
+  const cInternal = classic as unknown as { advancedAIState: unknown };
+  const aInternal = advanced as unknown as { advancedAIState: { initialized: boolean; modeTag: string } | null };
+
+  assert(classic.gameplayMode === 'classic', 'Phase 2: omitted gameplayMode defaults to classic');
+  assert(explicitClassic.gameplayMode === 'classic', 'Phase 2: explicit classic mode persists on simulation');
+  assert(advanced.gameplayMode === 'advanced', 'Phase 2: explicit advanced mode persists on simulation');
+  assert(cInternal.advancedAIState === null, 'Phase 2: classic mode allocates no advancedAIState');
+  assert(
+    Boolean(aInternal.advancedAIState && aInternal.advancedAIState.initialized && aInternal.advancedAIState.modeTag === 'advanced'),
+    'Phase 2: advanced mode initializes isolated advancedAIState'
+  );
+  // Stepping both classic instances produces identical land/troop state (determinism)
+  for (let i = 0; i < 60; i++) {
+    classic.step(1 / 60);
+    explicitClassic.step(1 / 60);
+  }
+  assert(
+    classic.nations.every((n, i) => n.pixels === explicitClassic.nations[i].pixels && Math.abs(n.troops - explicitClassic.nations[i].troops) < 1e-6),
+    'Phase 2: classic mode is deterministic and unaffected by parallel advanced instance'
+  );
+}
+
 function main(): void {
   installHeadlessDomStubs();
   testBug1EsbuildVersion();
@@ -864,8 +897,9 @@ function main(): void {
   testBug10ReturningTroopsConservation();
   testBug11DeadNationUnitsRemoved();
   testBug12SamSkipsAllies();
+  testPhase2GameplayModes();
 
-  console.log(`\nPhase 1 bug regression summary: ${passed} passed, ${failed} failed`);
+  console.log(`\nPhase 1/2 regression summary: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exitCode = 1;
 }
 

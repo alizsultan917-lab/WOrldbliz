@@ -84,6 +84,36 @@ export interface DiplomacyCallbacks {
   onPlayerProposal?: (proposal: DiplomaticProposal) => void;
   /** Callback fired when troops are transferred between nations (for special player aid toasts!). */
   onAidTransfer?: (fromId: number, toId: number, amount: number, purpose: TroopDeployment['purpose']) => void;
+  /** When true, only the human player nation may transfer/send troops to another nation. */
+  onlyPlayerCanSendTroops?: boolean;
+}
+
+export interface AdvancedDiplomacyPolicy {
+  evaluateAlliance?: (ctx: {
+    proposer: DiplomacyNationState;
+    receiver: DiplomacyNationState;
+    kind: TreatyType;
+    baseScore: number;
+    baseAccept: boolean;
+    proposerReputation: number;
+    betrayalCount: number;
+    allianceAcceptPenalty: number;
+    hostility: number;
+    trust: number;
+    receiverWars: number[];
+    proposerWars: number[];
+    proposerAlliedWithEnemy: boolean;
+    commonEnemyCount: number;
+    isUnderAttack: boolean;
+  }) => { accept: boolean; scoreDelta: number; reason: string };
+  evaluatePeace?: (ctx: {
+    offerer: DiplomacyNationState;
+    target: DiplomacyNationState;
+    peaceBreaks: number;
+    targetActiveWars: number;
+    offererActiveWars: number;
+    isUnderAttack: boolean;
+  }) => { accept: boolean; reason: string };
 }
 
 const MAX_MEMORY = 14;
@@ -125,6 +155,11 @@ export class DiplomacyEngine {
   private cb: DiplomacyCallbacks;
   private nextId = 1;
   private lastMemoryDecayTime = 0;
+  private advancedPolicy: AdvancedDiplomacyPolicy | null = null;
+
+  public setAdvancedPolicy(policy: AdvancedDiplomacyPolicy | null): void {
+    this.advancedPolicy = policy;
+  }
 
   constructor(
     seed: number,
@@ -256,6 +291,15 @@ export class DiplomacyEngine {
   public isTruceActive(aId: number, bId: number, now: number): boolean {
     const exp = this.truces.get(pairKey(aId, bId));
     return exp !== undefined && exp > now;
+  }
+
+  public getTruceRemaining(aId: number, bId: number, now: number): number {
+    const exp = this.truces.get(pairKey(aId, bId));
+    return exp !== undefined && exp > now ? exp - now : 0;
+  }
+
+  public hasPeaceTreaty(aId: number, bId: number, now: number): boolean {
+    return this.isTruceActive(aId, bId, now) || this.hasTreaty(aId, bId, ['nap', 'neutrality']);
   }
 
   public hasTreaty(aId: number, bId: number, types?: TreatyType[]): boolean {
@@ -884,9 +928,33 @@ export class DiplomacyEngine {
       }
     }
 
-    const reason = accept
+    let reason = accept
       ? (unexpected ? 'unexpected diplomatic opening' : reasonsPos[0] || 'mutual strategic benefit')
       : (unexpected ? 'unexpected change of heart' : reasonsNeg[0] || 'insufficient strategic benefit');
+
+    if (this.advancedPolicy?.evaluateAlliance) {
+      const advRes = this.advancedPolicy.evaluateAlliance({
+        proposer,
+        receiver,
+        kind,
+        baseScore: score,
+        baseAccept: accept,
+        proposerReputation: pProf.reputation,
+        betrayalCount: rel.betrayalCount,
+        allianceAcceptPenalty: rel.allianceAcceptPenalty,
+        hostility: rel.hostility,
+        trust: rel.trust,
+        receiverWars: rWars,
+        proposerWars: pWars,
+        proposerAlliedWithEnemy,
+        commonEnemyCount: commonEnemies.length,
+        isUnderAttack: isUnderAtk,
+      });
+      accept = advRes.accept;
+      score += advRes.scoreDelta;
+      reason = advRes.reason;
+      unexpected = false;
+    }
 
     return { accept, score, reason, unexpected };
   }
@@ -1029,10 +1097,143 @@ export class DiplomacyEngine {
       return { accept: false, reason: 'sees no reason to give you peace' };
     }
 
+    if (this.advancedPolicy?.evaluatePeace) {
+      return this.advancedPolicy.evaluatePeace({
+        offerer,
+        target,
+        peaceBreaks,
+        targetActiveWars: activeWars.length,
+        offererActiveWars: this.cb.getActiveWarsWith(offerer.id).length,
+        isUnderAttack: this.cb.isUnderAttack(target.id),
+      });
+    }
+
     if (score >= 18) {
       return { accept: true, reason: multiFront ? 'exhausted by multiple fronts' : 'seeking recovery' };
     }
     return { accept: false, reason: 'refuses to stand down right now' };
+  }
+
+  /**
+   * Immediately cancel an active peace treaty or non-aggression truce with explicit diplomatic penalties.
+   */
+  public withdrawPeaceTreaty(
+    initiator: DiplomacyNationState,
+    target: DiplomacyNationState,
+    nations: DiplomacyNationState[],
+    now: number
+  ): {
+    ok: boolean;
+    reason?: string;
+    trustDelta: number;
+    hostilityDelta: number;
+    reputationDelta: number;
+  } {
+    if (!initiator || !target || !initiator.alive || !target.alive || initiator.id === target.id) {
+      return { ok: false, reason: 'invalid nation', trustDelta: 0, hostilityDelta: 0, reputationDelta: 0 };
+    }
+
+    const activePeaceTreaties = this.treaties.filter(
+      (t) =>
+        t.active &&
+        (t.type === 'nap' || t.type === 'neutrality') &&
+        ((t.nationA === initiator.id && t.nationB === target.id) ||
+          (t.nationA === target.id && t.nationB === initiator.id))
+    );
+    const hadTruce = this.isTruceActive(initiator.id, target.id, now);
+
+    if (!hadTruce && activePeaceTreaties.length === 0) {
+      return { ok: false, reason: 'no active peace treaty', trustDelta: 0, hostilityDelta: 0, reputationDelta: 0 };
+    }
+
+    for (const t of activePeaceTreaties) {
+      t.active = false;
+    }
+    this.truces.delete(pairKey(initiator.id, target.id));
+
+    const trustDelta = -34;
+    const hostilityDelta = 32;
+    const reputationDelta = -16;
+
+    const relTI = this.getRelation(target.id, initiator.id);
+    const relIT = this.getRelation(initiator.id, target.id);
+    const iProf = this.getProfile(initiator.id);
+    const tProf = this.getProfile(target.id);
+
+    relTI.trust = clamp(relTI.trust + trustDelta);
+    relTI.hostility = clamp(relTI.hostility + hostilityDelta);
+    relTI.friendliness = clamp(relTI.friendliness - 24);
+    relTI.respect = clamp(relTI.respect - 12);
+    relTI.cooperationWillingness = clamp(relTI.cooperationWillingness - 28);
+    relTI.allianceAcceptPenalty = clamp(relTI.allianceAcceptPenalty + 40, 0, 80);
+    relTI.betrayalCount++;
+
+    relIT.hostility = clamp(relIT.hostility + 16);
+    relIT.friendliness = clamp(relIT.friendliness - 16);
+
+    const pbKey = this.relKey(target.id, initiator.id);
+    this.peaceBetrayalCount.set(pbKey, (this.peaceBetrayalCount.get(pbKey) || 0) + 1);
+
+    iProf.treatiesBroken++;
+    this.adjustReputation(initiator.id, reputationDelta);
+    if (tProf.primary === 'naive_peacekeeper') {
+      evolveProfileOnEvent(tProf, 'betrayed_by_ally');
+    }
+
+    this.pushMemory(relTI, {
+      timestamp: now,
+      kind: 'peace_withdrawn',
+      impact: -34,
+      summary: `${initiator.name} withdrew from our peace treaty early.`,
+    });
+    this.pushMemory(relIT, {
+      timestamp: now,
+      kind: 'peace_withdrawn',
+      impact: -14,
+      summary: `Withdrew from peace treaty with ${target.name}.`,
+    });
+
+    // World third-party reaction weighted by doctrine
+    for (const other of nations) {
+      if (!other.alive || other.id === initiator.id || other.id === target.id) continue;
+      const oProf = this.getProfile(other.id);
+      const relOI = this.getRelation(other.id, initiator.id);
+      const relOT = this.getRelation(other.id, target.id);
+      const hatesTarget = relOT.hostility >= 55 || this.cb.getActiveWarsWith(other.id).includes(target.id);
+      if (hatesTarget) {
+        relOI.friendliness = clamp(relOI.friendliness + 4);
+        continue;
+      }
+      const pen =
+        oProf.primary === 'honour_bound'
+          ? 18
+          : oProf.primary === 'intelligent_peacekeeper'
+          ? 13
+          : oProf.primary === 'naive_peacekeeper'
+          ? 4
+          : oProf.primary === 'isolationist'
+          ? 3
+          : 9;
+      relOI.trust = clamp(relOI.trust - pen);
+      relOI.allianceAcceptPenalty = clamp(relOI.allianceAcceptPenalty + Math.round(pen * 0.7), 0, 80);
+    }
+
+    this.recomputeStatus(relTI, nations, now);
+    this.recomputeStatus(relIT, nations, now);
+
+    this.emitEvent(
+      'peace_withdrawn',
+      initiator.id,
+      [target.id],
+      now,
+      'unilateral peace treaty withdrawal',
+      'withdrawn',
+      `Trust ${trustDelta}, Hostility +${hostilityDelta}, Reputation ${reputationDelta}`,
+      `${initiator.name} withdrew from its peace treaty with ${target.name}!`,
+      'danger'
+    );
+
+    return { ok: true, trustDelta, hostilityDelta, reputationDelta };
   }
 
   /**
@@ -1562,6 +1763,9 @@ export class DiplomacyEngine {
     nations: DiplomacyNationState[],
     now: number
   ): { accept: boolean; amount: number; reason: string; unexpected: boolean } {
+    if (this.cb.onlyPlayerCanSendTroops && !sender.isPlayer) {
+      return { accept: false, amount: 0, reason: 'only player can send troops', unexpected: false };
+    }
     const sProf = this.getProfile(sender.id);
     const sw = getEffectiveWeights(sProf);
     const rel = this.getRelation(sender.id, requester.id);
@@ -1688,6 +1892,7 @@ export class DiplomacyEngine {
     nations: DiplomacyNationState[],
     unexpected = false
   ): number {
+    if (this.cb.onlyPlayerCanSendTroops && !sender.isPlayer) return 0;
     const actual = this.cb.transferTroops(sender.id, receiver.id, amount, purpose);
     if (actual <= 0) return 0;
     this.cb.onAidTransfer?.(sender.id, receiver.id, actual, purpose);
@@ -2223,9 +2428,11 @@ export class DiplomacyEngine {
         const evalRes = this.evaluateAllianceOffer(defender, helper, alive, 'defensive_alliance', now);
         if (evalRes.accept) {
           this.signTreaty('defensive_alliance', defender, helper, now);
-          const amt = this.computeSafeTroopContribution(helper, defender, 'moderate');
-          if (amt >= 400) {
-            this.deployTroops(helper, defender, amt, 'moderate', 'capital_defense', now, alive);
+          if (!this.cb.onlyPlayerCanSendTroops) {
+            const amt = this.computeSafeTroopContribution(helper, defender, 'moderate');
+            if (amt >= 400) {
+              this.deployTroops(helper, defender, amt, 'moderate', 'capital_defense', now, alive);
+            }
           }
           break;
         }
@@ -2610,8 +2817,21 @@ export class DiplomacyEngine {
             const fp = this.getProfile(strongestFoe.id);
             const fw = getEffectiveWeights(fp);
             const attackerFinishingSafe = strongestFoe.troops > n.troops * 2.8 && this.cb.getActiveWarsWith(strongestFoe.id).length === 1;
+            const advDecision = this.advancedPolicy?.evaluatePeace
+              ? this.advancedPolicy.evaluatePeace({
+                  offerer: n,
+                  target: strongestFoe,
+                  peaceBreaks: this.peaceBetrayalCount.get(this.relKey(strongestFoe.id, n.id)) || 0,
+                  targetActiveWars: this.cb.getActiveWarsWith(strongestFoe.id).length,
+                  offererActiveWars: wars.length,
+                  isUnderAttack: this.cb.isUnderAttack(strongestFoe.id),
+                })
+              : null;
+            const acceptDesperatePeace = advDecision
+              ? advDecision.accept
+              : !attackerFinishingSafe && (fw.peaceDrive > 0.5 || fp.traits.warFatigue > 52 || this.cb.getActiveWarsWith(strongestFoe.id).length >= 2);
             // Rule 8: Reject peace from a collapsing enemy if finishing it is safe!
-            if (!attackerFinishingSafe && (fw.peaceDrive > 0.5 || fp.traits.warFatigue > 52 || this.cb.getActiveWarsWith(strongestFoe.id).length >= 2)) {
+            if (acceptDesperatePeace) {
               this.truces.set(pairKey(n.id, strongestFoe.id), now + 110);
               this.cb.setPeaceTruce?.(n.id, strongestFoe.id, 110);
               this.cb.cancelHostilities?.(n.id, strongestFoe.id);
@@ -2652,11 +2872,13 @@ export class DiplomacyEngine {
           const evalRes = this.evaluateAllianceOffer(n, nb, alive, 'defensive_alliance', now);
           if (evalRes.accept) {
             this.signTreaty('defensive_alliance', n, nb, now);
-            const aidAmt = this.computeSafeTroopContribution(nb, n, 'moderate');
-            if (aidAmt >= 500) {
-              this.deployTroops(nb, n, aidAmt, 'moderate', 'capital_defense', now, alive);
+            if (!this.cb.onlyPlayerCanSendTroops) {
+              const aidAmt = this.computeSafeTroopContribution(nb, n, 'moderate');
+              if (aidAmt >= 500) {
+                this.deployTroops(nb, n, aidAmt, 'moderate', 'capital_defense', now, alive);
+              }
+              this.emitEvent('troops_deployed', nb.id, [n.id], now, 'answered desperate plea', 'intervened', `${nb.name} rushed to aid ${n.name}`, `${nb.name} rallied to save ${n.name} from ${strongestFoe.name}!`, 'gold');
             }
-            this.emitEvent('troops_deployed', nb.id, [n.id], now, 'answered desperate plea', 'intervened', `${nb.name} rushed to aid ${n.name}`, `${nb.name} rallied to save ${n.name} from ${strongestFoe.name}!`, 'gold');
             return;
           }
         }
@@ -2668,6 +2890,7 @@ export class DiplomacyEngine {
       for (const aid of n.allies) {
         const ally = alive.find((x) => x.id === aid);
         if (!ally) continue;
+        if (this.cb.onlyPlayerCanSendTroops && !ally.isPlayer) continue;
         const rel = this.getRelation(n.id, ally.id);
         if (now - rel.lastTroopRequestTime < REQUEST_COOLDOWN) continue;
         rel.lastTroopRequestTime = now;
@@ -2692,15 +2915,17 @@ export class DiplomacyEngine {
     }
 
     // PRIORITY 3: Voluntary troop assistance to struggling ally
-    for (const aid of n.allies) {
-      const ally = alive.find((x) => x.id === aid);
-      if (!ally || !this.cb.isUnderAttack(ally.id)) continue;
-      if (this.deployments.some((d) => d.active && d.fromId === n.id && d.toId === ally.id)) continue;
-      if (w.troopAidDrive > 0.5 && this.rng.next() < w.troopAidDrive * 0.35) {
-        const amt = this.computeSafeTroopContribution(n, ally, 'limited');
-        if (amt >= 500) {
-          this.deployTroops(n, ally, amt, 'limited', 'defense', now, alive);
-          return;
+    if (!this.cb.onlyPlayerCanSendTroops) {
+      for (const aid of n.allies) {
+        const ally = alive.find((x) => x.id === aid);
+        if (!ally || !this.cb.isUnderAttack(ally.id)) continue;
+        if (this.deployments.some((d) => d.active && d.fromId === n.id && d.toId === ally.id)) continue;
+        if (w.troopAidDrive > 0.5 && this.rng.next() < w.troopAidDrive * 0.35) {
+          const amt = this.computeSafeTroopContribution(n, ally, 'limited');
+          if (amt >= 500) {
+            this.deployTroops(n, ally, amt, 'limited', 'defense', now, alive);
+            return;
+          }
         }
       }
     }
@@ -2709,7 +2934,7 @@ export class DiplomacyEngine {
     if (w.demandDrive > 0.62 && n.allies.length > 0 && wars.length > 0) {
       const weaker = n.allies
         .map((id) => alive.find((x) => x.id === id))
-        .find((a) => a && this.effectivePower(n) > this.effectivePower(a) * 1.45);
+        .find((a) => a && (!this.cb.onlyPlayerCanSendTroops || a.isPlayer) && this.effectivePower(n) > this.effectivePower(a) * 1.45);
       if (weaker) {
         const rel = this.getRelation(n.id, weaker.id);
         if (now - rel.lastTroopRequestTime > REQUEST_COOLDOWN * 1.5) {
@@ -2753,7 +2978,20 @@ export class DiplomacyEngine {
           }
           const fp = this.getProfile(foe.id);
           const fw = getEffectiveWeights(fp);
-          if (fw.peaceDrive > 0.48 || fp.traits.warFatigue > 48 || this.effectivePower(n) > this.effectivePower(foe) * 0.9) {
+          const advDecision = this.advancedPolicy?.evaluatePeace
+            ? this.advancedPolicy.evaluatePeace({
+                offerer: n,
+                target: foe,
+                peaceBreaks: this.peaceBetrayalCount.get(this.relKey(foe.id, n.id)) || 0,
+                targetActiveWars: this.cb.getActiveWarsWith(foe.id).length,
+                offererActiveWars: wars.length,
+                isUnderAttack: this.cb.isUnderAttack(foe.id),
+              })
+            : null;
+          const acceptFatiguePeace = advDecision
+            ? advDecision.accept
+            : fw.peaceDrive > 0.48 || fp.traits.warFatigue > 48 || this.effectivePower(n) > this.effectivePower(foe) * 0.9;
+          if (acceptFatiguePeace) {
             this.truces.set(pairKey(n.id, foe.id), now + 110);
             this.cb.setPeaceTruce?.(n.id, foe.id, 110);
             this.cb.cancelHostilities?.(n.id, foe.id);

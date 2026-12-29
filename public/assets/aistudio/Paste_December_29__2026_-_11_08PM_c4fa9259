@@ -1,0 +1,1817 @@
+# WORLD CONQUEST BLITZ
+## Master Development Prompt: Classic Blitz + Advanced Blitz
+
+### 1. YOUR ROLE
+
+Act as a senior game developer, simulation engineer, AI systems architect, gameplay designer, and performance engineer.
+
+You are working on my existing game, **World Conquest Blitz**, a TypeScript, React, and Vite-based real-time territorial conquest game.
+
+Your objective is to transform the existing project into a polished, stable, highly entertaining, strategically intelligent game with two selectable gameplay modes:
+
+1. **CLASSIC BLITZ:** The original Blitz experience, preserving its familiar mechanics, pacing, simplicity, and gameplay identity.
+2. **ADVANCED BLITZ:** An upgraded experience featuring substantially more intelligent nations, sophisticated military decisions, strategic territorial expansion, better diplomacy, and more convincing wars.
+
+The ultimate objective is not to make the game unnecessarily complicated. It is to make every match feel dynamic, competitive, unpredictable, visually satisfying, and enjoyable.
+
+The original game should remain recognizable. The advanced version should feel like a genuinely better evolution of it.
+
+---
+
+# PART I — NON-NEGOTIABLE DEVELOPMENT RULES
+
+## 2. Understand the existing project before modifying it
+
+First, inspect the entire relevant project structure.
+
+Pay particular attention to:
+
+- `src/engine/blitzSim.ts`
+- `src/engine/ai.ts`
+- `src/engine/ai/worldModel.ts`
+- `src/engine/diplomacy/diplomacyEngine.ts`
+- `src/engine/diplomacy/strategicAI.ts`
+- `src/engine/diplomacy/doctrines.ts`
+- `src/engine/mapGenerator.ts`
+- `src/engine/seaRoutes.ts`
+- `src/engine/rng.ts`
+- `src/types/blitz.ts`
+- `src/config/blitzConfig.ts`
+- `src/App.tsx`
+- `src/components/BlitzSetup.tsx`
+- `src/components/BlitzCanvas.tsx`
+- `src/components/BlitzMinimap.tsx`
+- `src/components/ProvincePanel.tsx`
+- `src/components/AIDebugDrawer.tsx`
+- Existing test scripts and simulation harnesses.
+
+The project contains both newer Blitz-specific systems and older/legacy systems. Identify which systems are actually used by the live game.
+
+Do not confuse legacy province-based gameplay with the active pixel-frontier Blitz engine.
+
+### Strict rules
+
+1. Do not rewrite the entire game.
+2. Do not replace working systems simply because a new architecture looks cleaner.
+3. Do not create duplicate AI, combat, diplomacy, or geographical systems when an existing system can be improved.
+4. Preserve existing public interfaces wherever practical.
+5. Do not remove existing features.
+6. Do not introduce unnecessary dependencies.
+7. Do not introduce AI resource cheats or hidden combat advantages.
+8. All randomness must use the existing seeded random-number system.
+9. The same configuration and seed must produce reproducible results.
+10. Never weaken or delete tests just to make them pass.
+11. Never claim that a feature works without actually testing it.
+12. If a requested feature conflicts with existing code, explain the conflict before changing the design.
+
+**Important:** Inspect the existing implementation of `WorldModel`, `tileCost`, combat forecasting, front detection, Dijkstra travel-time calculations, diplomacy, and AI decision-making before modifying them. Some of the advanced systems described below may already exist partially. Improve those implementations instead of creating parallel versions.
+
+---
+
+# PART II — TWO DISTINCT GAMEPLAY MODES
+
+## 3. Create two selectable gameplay modes
+
+The game setup screen must contain a prominent and attractive gameplay-mode selection.
+
+The two modes should be visually distinct and clearly explained.
+
+### MODE A: CLASSIC BLITZ
+
+Description:
+
+"Experience the original World Conquest Blitz gameplay. Expand, build your military, attack neighbouring nations, and conquer the world."
+
+This mode should preserve the original Blitz experience as closely as possible.
+
+Preserve:
+
+- Original territorial expansion mechanics.
+- Original troop sending percentages and controls.
+- Original gold and reinforcement economy.
+- Original expansion speed and combat behaviour.
+- Original AI behaviour as closely as the existing project permits.
+- Original difficulty settings.
+- Original building and military systems.
+- Original protection period.
+- Original victory conditions.
+- Original map generation and country selection.
+- Original real-time gameplay pacing.
+- Original visual identity and user interface.
+
+Classic Blitz should not receive the advanced strategic AI behaviours that fundamentally change the original experience.
+
+However, it MUST receive essential bug fixes, stability improvements, correct ownership accounting, treaty enforcement, and other technical fixes required to make the original mechanics function correctly.
+
+Do not preserve bugs in the name of authenticity.
+
+If necessary, maintain a separate legacy AI decision path for Classic Blitz.
+
+### MODE B: ADVANCED BLITZ
+
+Description:
+
+"Experience a more intelligent world. Nations plan invasions, defend their borders, exploit military opportunities, form coalitions, and fight coordinated wars."
+
+This mode should retain the same fundamental Blitz gameplay while substantially improving the behaviour of AI nations.
+
+Advanced Blitz should use:
+
+- More intelligent territorial expansion.
+- Strategic troop allocation.
+- Combat forecasting.
+- Multiple-front warfare.
+- Better defensive behaviour.
+- More intelligent economic decisions.
+- Tactical and strategic diplomacy.
+- Coalition warfare.
+- Better use of naval and airborne units.
+- Strategic target selection.
+- Campaign planning.
+- More convincing reactions to threats.
+- Improved territorial expansion visuals.
+
+### 3.1 Technical separation between modes
+
+Implement a clean gameplay-mode setting, for example:
+
+`gameplayMode: 'classic' | 'advanced'`
+
+Add it to the appropriate configuration and simulation initialization interfaces.
+
+The selected mode must persist throughout the match.
+
+Use separate AI decision pipelines where appropriate:
+
+- Classic mode: existing original AI behaviour.
+- Advanced mode: upgraded strategic AI.
+
+Shared systems should remain shared when their mechanics are identical.
+
+Do not unnecessarily duplicate the entire simulation engine.
+
+Use configuration flags or separate strategy modules to isolate mode-specific behaviour.
+
+The two modes must not accidentally affect each other through:
+
+- Shared mutable AI state.
+- Campaign commitments.
+- Strategic target memory.
+- Diplomacy decisions.
+- Mode-specific combat calculations.
+- Different troop allocation rules.
+
+Switching modes should require starting a new match. Do not silently change the behaviour of a match already running.
+
+### 3.2 Mode-specific balancing
+
+Classic Blitz must retain its original balance.
+
+Advanced Blitz should be balanced independently.
+
+Advanced AI must not automatically receive more troops, gold, stronger units, or superior hidden statistics.
+
+Its advantage must come from better decisions.
+
+Existing difficulty settings should continue to work in both modes.
+
+---
+
+# PART III — PRESERVE THE ORIGINAL BLITZ GAMEPLAY
+
+## 4. The fundamental gameplay loop must remain recognizable
+
+The game should still revolve around:
+
+1. Starting with a country or territory.
+2. Expanding into unclaimed land.
+3. Conquering tribes where available.
+4. Building up troops and gold.
+5. Attacking neighbouring countries.
+6. Defending against invasions.
+7. Capturing valuable territories and landmarks.
+8. Constructing military and economic buildings.
+9. Using special military capabilities.
+10. Eliminating competing nations.
+11. Becoming the dominant world power.
+
+Do not turn the game into a completely different civilization simulator.
+
+Do not introduce unnecessary systems such as:
+
+- Population management.
+- Food production.
+- Religion.
+- Elections.
+- Complex citizen happiness.
+- Unrelated resource chains.
+- Unnecessary technology trees.
+- Excessive management screens.
+
+The game should remain fast-paced and accessible.
+
+### Preserve existing features
+
+Where implemented, retain:
+
+- World, Asia, Europe, and procedural maps.
+- Existing map sizes.
+- Existing eras.
+- Match duration and infinite-match settings.
+- Starting protection.
+- Auto-expansion.
+- Troop sending percentages.
+- Gold and reinforcement generation.
+- Cities.
+- Factories.
+- Barracks.
+- Bunkers.
+- Ports.
+- Airports.
+- SAM systems.
+- Launchpads.
+- Missiles.
+- Nuclear weapons.
+- MIRVs.
+- Warships.
+- Paratroopers.
+- Landmarks.
+- Tribes.
+- Advantages.
+- Missions.
+- World events.
+- Minimap.
+- Diplomacy.
+- Notifications.
+- Victory and defeat screens.
+- Existing sound and visual effects.
+
+Inspect the implementation to establish which features are actually supported. Do not invent replacement mechanics for existing ones.
+
+---
+
+# PART IV — MAKE TERRITORIAL EXPANSION VISUALLY EXCELLENT
+
+## 5. Expansion is one of the most important aspects of the game
+
+The territorial expansion system should be visually satisfying, organic, fluid, and directly connected to military strength.
+
+I want territorial expansion to feel like a growing military force physically pushing its borders across the map.
+
+### 5.1 Progressive expansion
+
+Territories should expand progressively rather than appearing as disconnected blocks or suddenly teleporting across the map.
+
+When a nation launches an expansion wave:
+
+- The expansion should originate from its actual frontier.
+- The front should progressively move into the target territory.
+- The expansion should follow connected, geographically plausible routes.
+- The advancing border should have a natural organic appearance.
+- The movement should be smooth.
+- The advancing front should visibly reflect the number of troops committed.
+
+### 5.2 Troop-dependent expansion speed
+
+The number of committed troops should meaningfully influence expansion speed.
+
+Generally:
+
+- Small forces should expand slowly.
+- Medium forces should advance at a moderate speed.
+- Large forces should advance faster.
+- Very large forces should be capable of launching powerful, rapid invasions.
+
+However, avoid an unlimited linear relationship.
+
+Use diminishing returns so that doubling an already enormous army does not necessarily double expansion speed.
+
+Expansion speed should consider:
+
+- Committed troops.
+- Available attacking manpower.
+- Defender strength.
+- Terrain resistance.
+- Bunkers and defensive structures.
+- Enemy reinforcement.
+- Frontier geometry.
+- Whether the territory is free, tribal, or defended.
+- The width and number of active expansion fronts.
+
+A simplified relationship could use:
+
+`expansionSpeed = baseSpeed * troopFactor * terrainFactor * combatFactor`
+
+Use the existing simulation's expansion formulas as the foundation.
+
+Do not replace the current organic expansion system unless the audit establishes that it is fundamentally defective.
+
+### 5.3 More troops should create stronger expansion fronts
+
+Large attacks should be visually distinguishable from small attacks.
+
+For example:
+
+- Small attacks: narrow, relatively slow fronts.
+- Medium attacks: wider and faster fronts.
+- Large attacks: broader, more forceful advances.
+- Massive attacks: substantial territorial breakthroughs where resistance is weak.
+
+The visual system should communicate the scale of the attacking force.
+
+Avoid excessive flashing, visual clutter, or unrealistic instant expansion.
+
+### 5.4 Expansion must remain geographically sensible
+
+Nations should not:
+
+- Expand through ocean unless a supported naval or airborne mechanism is used.
+- Claim disconnected land arbitrarily.
+- Expand through inaccessible terrain without accounting for movement restrictions.
+- Repeatedly send waves into impossible routes.
+- Create visually broken or disconnected borders unnecessarily.
+
+Improve the existing frontier selection and expansion algorithms.
+
+---
+
+# PART V — ADVANCED BLITZ: INTELLIGENT NATIONS
+
+## 6. Design the advanced AI around sensible national behaviour
+
+Every nation should follow a consistent set of general strategic principles.
+
+These principles should apply to every nation, with differences determined by personality, doctrine, resources, geography, and strategic circumstances.
+
+### 6.1 Universal national priorities
+
+Every nation should attempt to:
+
+1. Protect its existence.
+2. Defend its territory.
+3. Maintain a reasonable military reserve.
+4. Expand when expansion is strategically worthwhile.
+5. Exploit weak or distracted neighbours.
+6. Finish off vulnerable enemies when doing so is beneficial.
+7. Avoid unnecessary wars against powerful opponents.
+8. Avoid fighting too many strong enemies simultaneously.
+9. Reinforce successful military operations.
+10. Stop attacks that have become strategically pointless.
+11. Protect economically important territory.
+12. Capture valuable landmarks when feasible.
+13. Recognize emerging superpowers.
+14. Cooperate with other nations when facing a common threat.
+15. Recover after expensive wars.
+16. Avoid wasting troops on poorly planned invasions.
+
+These are strategic priorities, not rigid scripts.
+
+A nation should not attack merely because a neighbour exists.
+
+It should assess whether attacking is worthwhile.
+
+---
+
+## 7. Defensive intelligence
+
+A nation must actively defend itself.
+
+This is particularly important because an AI that only expands offensively will eventually collapse when attacked by multiple neighbours.
+
+### 7.1 Detect incoming threats
+
+Consider:
+
+- Incoming enemy expansion waves.
+- Hostile naval landings.
+- Incoming airborne units.
+- Missile and nuclear threats.
+- Enemy troop concentration near borders.
+- Recent territorial losses.
+- Multiple enemies preparing attacks.
+- Nearby powerful nations with hostile relations.
+
+Distinguish between actual attacks and general geopolitical danger.
+
+### 7.2 Maintain military reserves
+
+Each nation should maintain an appropriate reserve based on:
+
+- Number of active fronts.
+- Strength of neighbouring nations.
+- Enemy proximity.
+- Current wars.
+- Military commitments.
+- Defensive terrain.
+- Doctrine.
+- Available reinforcements.
+
+A peaceful nation surrounded by weak neighbours may safely use more troops for expansion.
+
+A nation surrounded by hostile superpowers should retain a larger defensive reserve.
+
+### 7.3 Emergency defence
+
+When an enemy attacks:
+
+- Assess the actual threat.
+- Stop unnecessary offensive operations if necessary.
+- Redirect available troops toward the threatened front.
+- Reinforce vulnerable territories.
+- Use defensive buildings when strategically valuable.
+- Counterattack when the enemy becomes exposed.
+- Seek peace or military assistance when survival is at risk.
+
+Do not automatically send the entire army toward one incoming threat if doing so exposes every other border.
+
+### 7.4 Defensive counterattacks
+
+If a neighbouring country launches an invasion and becomes weakened, the defender should evaluate whether it can:
+
+- Repel the invasion.
+- Push the enemy back.
+- Capture enemy territory.
+- Eliminate the aggressor.
+
+However, counterattacking must depend on the actual military situation.
+
+An unsuccessful invasion should create an opportunity, not an automatic declaration of war.
+
+---
+
+# PART VI — OFFENSIVE INTELLIGENCE
+
+## 8. Intelligent target selection
+
+Advanced nations should select targets based on strategic value rather than simply attacking the nearest country.
+
+Evaluate:
+
+- Enemy troop strength.
+- Enemy territory size.
+- Enemy troop density.
+- Enemy economic strength.
+- Enemy defensive structures.
+- Enemy military buildings.
+- Current wars.
+- Active invasions against the target.
+- Whether the target is distracted.
+- Whether the target is geographically vulnerable.
+- Whether capturing it could isolate other territory.
+- Whether eliminating it would improve national security.
+- Whether the target owns important landmarks.
+- Whether the invasion creates an exposed new frontier.
+
+### 8.1 Exploit weakened neighbours
+
+A particularly important behaviour:
+
+If a nation is already fighting another country and becomes severely weakened, nearby nations should recognize the opportunity.
+
+For example:
+
+- Nation A attacks Nation B.
+- Nation B commits most of its army to defending against A.
+- Nation C recognizes that B is vulnerable.
+- C evaluates whether attacking B is profitable.
+- If appropriate, C launches an invasion.
+- If A and C are both attacking B, they should exploit the opportunity without necessarily becoming allies.
+
+Do not make this automatic.
+
+A nation should consider whether the resulting territorial gains justify the risk of retaliation and future exposure.
+
+### 8.2 Finish off weakened enemies
+
+Nations should recognize when an enemy is close to elimination.
+
+If an opponent has:
+
+- Very little remaining territory.
+- Low troop reserves.
+- Multiple active enemies.
+- No meaningful defensive capability.
+
+The AI should consider completing the conquest rather than abandoning the campaign for a less valuable target.
+
+However, it must still consider whether another enemy could exploit the commitment.
+
+### 8.3 Do not abandon successful invasions
+
+Once an invasion begins, the attacking nation should normally maintain a consistent objective.
+
+If an enemy's defences collapse, the attacker should consider reinforcing the breakthrough.
+
+If the enemy starts recovering, it should reconsider.
+
+Do not repeatedly change targets every AI decision cycle.
+
+---
+
+# PART VII — ADVANCED STRATEGIC ARCHITECTURE
+
+## 9. Use a unified decision-making system
+
+The advanced AI should not consist of dozens of unrelated conditions that constantly override one another.
+
+Implement or improve a unified decision pipeline.
+
+A suitable structure:
+
+### Strategic layer
+
+Runs periodically.
+
+Determines:
+
+- National objective.
+- Primary enemy.
+- Whether the nation should expand, defend, recover, contain a superpower, or pursue a campaign.
+- Overall risk tolerance.
+- Strategic military posture.
+
+### Operational layer
+
+Runs more frequently.
+
+Determines:
+
+- Which front to attack.
+- How many troops to commit.
+- Which building to construct.
+- Which threats to address.
+- Whether to reinforce or abandon a campaign.
+- Whether to negotiate.
+
+### Tactical layer
+
+Responds to immediate events.
+
+Handles:
+
+- Incoming attacks.
+- Emergency reinforcement.
+- Counterattacks.
+- Missile interception.
+- Naval landings.
+- Sudden elimination opportunities.
+- Treaty enforcement.
+
+The strategic layer should not need to reconsider the entire national strategy every frame.
+
+The operational and tactical layers should execute that strategy efficiently.
+
+---
+
+## 10. Improve the existing WorldModel
+
+Inspect and improve `src/engine/ai/worldModel.ts`.
+
+Do not recreate it if its existing implementation already provides the required functionality.
+
+The AI needs an accurate understanding of the map.
+
+### 10.1 Border-front detection
+
+Identify actual shared border regions between nations.
+
+Represent fronts using a structure similar to:
+
+`Front { a, b, cells, length, anchor, avgTerrainCost, bunkerCoverage }`
+
+The system should recognize multiple disconnected borders between the same two countries.
+
+A nation should understand where an enemy can realistically be attacked.
+
+### 10.2 Terrain-aware geographical calculations
+
+Movement and invasion estimates should account for:
+
+- Terrain.
+- Water.
+- Land connectivity.
+- Defensive terrain modifiers.
+- Coastal access.
+- Naval routes.
+- Existing movement restrictions.
+
+Use coarse-grid calculations and cached pathfinding where appropriate.
+
+### 10.3 Travel-time estimates
+
+Use the existing Dijkstra and SeaRouter systems to estimate realistic travel times.
+
+A nation's centroid should not be treated as a reliable representation of its military accessibility.
+
+Calculate movement from actual frontiers or appropriate coastal positions.
+
+Cache results and update them incrementally when ownership changes.
+
+### 10.4 Threat assessment
+
+Estimate how dangerous neighbouring nations are.
+
+A possible structure:
+
+`threat = militaryPower * proximityFactor * hostileIntent * availableMilitary`
+
+Threat calculations should account for enemy forces already committed to other fronts.
+
+A large nation with most of its army occupied elsewhere may be less dangerous than a smaller nation with its full military available.
+
+---
+
+# PART VIII — COMBAT FORECASTING
+
+## 11. Make the AI understand whether an attack can succeed
+
+One of the most important improvements is combat prediction.
+
+The AI should not attack blindly.
+
+It should estimate the likely result of an invasion before committing troops.
+
+### 11.1 Shared combat calculation
+
+Inspect the existing `tileCost()` implementation.
+
+Combat prediction and actual simulation must use consistent combat rules.
+
+Do not create a second independent combat formula that gradually becomes inaccurate.
+
+The prediction should consider:
+
+- Attacking troops.
+- Defender troops.
+- Troop density.
+- Terrain modifiers.
+- Bunkers.
+- Attack bonuses.
+- Defence bonuses.
+- Reinforcement rates.
+- Available attacking manpower.
+- Expansion resistance.
+
+### 11.2 Forecast function
+
+Improve the existing forecasting system to estimate:
+
+`forecast(front, committedTroops)`
+
+Return information similar to:
+
+- Estimated cells captured.
+- Estimated attacker troop losses.
+- Estimated defender troop losses.
+- Estimated time to breakthrough.
+- Probability of success.
+- Expected building captures.
+- Remaining attacker troops.
+- Risk of counterattack.
+
+### 11.3 Probability calculations
+
+A logistic probability model can be used if appropriate:
+
+`P(win) = 1 / (1 + exp(-k * ln(effectiveAttack / effectiveDefense)))`
+
+Calibrate its parameters using actual simulation results.
+
+Do not treat this formula as a guaranteed result. Validate it against the real combat engine.
+
+### 11.4 Attack decision
+
+An attack should generally require:
+
+- A reasonable probability of success.
+- Sufficient troops to achieve a useful objective.
+- Acceptable losses.
+- A safe remaining reserve.
+- A worthwhile strategic reward.
+
+The AI should sometimes accept expensive attacks if eliminating an existential threat or capturing a strategically decisive territory justifies the cost.
+
+---
+
+# PART IX — INTELLIGENT TROOP ALLOCATION
+
+## 12. Avoid wasting troops
+
+The AI should distribute its available forces according to the value of each potential operation.
+
+Calculate:
+
+`surplusTroops = totalTroops - requiredDefensiveReserve`
+
+Then allocate available troops across potential fronts.
+
+### 12.1 Marginal-value allocation
+
+Use an approach similar to:
+
+1. Divide available surplus into manageable allocation chunks.
+2. Evaluate each potential front.
+3. Estimate the additional benefit of committing another chunk.
+4. Estimate additional troop losses.
+5. Assign troops to the front with the highest positive marginal value.
+6. Recalculate after allocation.
+7. Stop when further investment is no longer worthwhile.
+
+A possible evaluation:
+
+`marginalValue = additionalTerritorialValue + buildingValue + strategicDenialValue - expectedAdditionalLosses`
+
+This prevents an AI from sending its entire army into one invasion when a second front would produce better results.
+
+### 12.2 Multiple-front operations
+
+Allow nations to maintain multiple simultaneous fronts when they have sufficient resources.
+
+However:
+
+- Do not create unnecessary fronts.
+- Do not split forces into useless tiny attacks.
+- Do not expose the home territory.
+- Prioritize fronts with genuine breakthrough potential.
+
+### 12.3 Pincer attacks
+
+When two fronts can isolate an enemy territory or cut off a significant region, the AI should consider coordinated attacks.
+
+Use geographical analysis to estimate whether the manoeuvre is worthwhile.
+
+Do not implement complicated pincer behaviour unless the existing ownership and frontier systems can support it reliably.
+
+---
+
+# PART X — CAMPAIGN MANAGEMENT
+
+## 13. Nations should think in terms of campaigns
+
+An invasion should be treated as an ongoing operation rather than a completely independent decision every few seconds.
+
+Implement or improve a lightweight campaign state machine.
+
+Possible states:
+
+1. `BUILD_UP`
+2. `SOFTEN`
+3. `STRIKE`
+4. `EXPLOIT`
+5. `CONSOLIDATE`
+6. `ABORT`
+
+### BUILD_UP
+
+- Accumulate sufficient troops.
+- Maintain defensive reserves.
+- Identify suitable invasion fronts.
+- Wait when an attack would be premature.
+
+### SOFTEN
+
+- Weaken important enemy defences.
+- Target relevant military installations when feasible.
+- Avoid wasting expensive weapons.
+
+### STRIKE
+
+- Launch the primary invasion.
+- Commit an appropriate force.
+- Coordinate available support.
+
+### EXPLOIT
+
+- Reinforce successful breakthroughs.
+- Capture valuable territory.
+- Attempt to eliminate the enemy if feasible.
+
+### CONSOLIDATE
+
+- Restore military reserves.
+- Secure newly acquired territory.
+- Protect newly exposed borders.
+- Recover economically.
+
+### ABORT
+
+Abort or pause an operation when:
+
+- The enemy becomes substantially stronger.
+- Expected losses become excessive.
+- A major new threat emerges.
+- The invasion route becomes inaccessible.
+- The operation no longer offers positive strategic value.
+
+### 13.1 Strategic commitment
+
+Prevent AI dithering.
+
+The nation should retain its current objective unless a materially better opportunity appears.
+
+A new target should have to outperform the existing plan by a meaningful margin.
+
+An existing plan may receive a commitment bonus.
+
+However, commitment must never become stubbornness. A nation must be able to abandon a failing invasion.
+
+---
+
+# PART XI — ECONOMY AND BUILDING INTELLIGENCE
+
+## 14. Improve economic decisions
+
+Nations should not spend gold randomly or simply purchase whichever building is cheapest.
+
+Every purchase should have a strategic reason.
+
+Evaluate:
+
+- Current gold.
+- Gold income.
+- Expected remaining match duration.
+- Military requirements.
+- Defensive requirements.
+- Current threats.
+- Existing buildings.
+- Available building slots.
+- Strategic position.
+
+### 14.1 Building priorities
+
+Buildings should have different strategic value depending on circumstances.
+
+Examples:
+
+- Cities: economic growth.
+- Factories: military production or economic advantages as supported by existing mechanics.
+- Barracks: troop generation.
+- Bunkers: defensive strength at vulnerable locations.
+- SAM systems: protection against aerial and missile threats.
+- Ports: naval access.
+- Airports: airborne operations.
+- Launchpads: strategic weapon capabilities.
+
+Do not build every structure everywhere.
+
+A peaceful expanding nation may prioritize its economy.
+
+A nation facing imminent invasion may prioritize defence.
+
+A maritime nation may invest in ports and naval units.
+
+### 14.2 Strategic savings
+
+The AI should sometimes save money for a valuable purchase instead of repeatedly purchasing low-value structures.
+
+### 14.3 Building placement
+
+Placement should consider:
+
+- Enemy proximity.
+- Border vulnerability.
+- Existing coverage.
+- Strategic landmarks.
+- Coastal access.
+- Missile range.
+- Defensive coverage.
+
+Use greedy or other efficient placement methods instead of expensive repeated full-map scans.
+
+---
+
+# PART XII — DIPLOMACY AND INTERNATIONAL RELATIONS
+
+## 15. Make diplomacy meaningful
+
+Improve the existing diplomacy engine rather than replacing it.
+
+Preserve the existing doctrine system and its personalities.
+
+Diplomacy should respond to actual geopolitical circumstances.
+
+### 15.1 Alliances
+
+Nations should form alliances when there is a genuine mutual benefit.
+
+Possible reasons:
+
+- A powerful neighbour threatens both.
+- Both countries face the same enemy.
+- One nation needs military protection.
+- The alliance creates a favourable strategic balance.
+
+Alliances should not be formed randomly without considering consequences.
+
+### 15.2 Peace negotiations
+
+Nations should consider peace when:
+
+- An invasion has become unprofitable.
+- Both sides are severely weakened.
+- A third party has become dangerous.
+- A decisive military objective has been achieved.
+- Continuing the war creates more losses than benefits.
+
+### 15.3 Betrayal
+
+Betrayal should be possible where the existing game supports it, but it must be strategically justified.
+
+Consider:
+
+- Expected territorial gain.
+- Current trust.
+- Reputation consequences.
+- Military readiness.
+- Retaliation risk.
+- Doctrine and personality.
+
+Repeated irrational betrayals should not occur.
+
+### 15.4 Trust and reputation
+
+Track the consequences of:
+
+- Keeping promises.
+- Breaking treaties.
+- Attacking allies.
+- Providing aid.
+- Betraying a partner.
+
+Third-party nations should respond to observed behaviour.
+
+### 15.5 Superpower containment
+
+This is a particularly important advanced behaviour.
+
+When a nation becomes overwhelmingly powerful, other nations should recognize the danger.
+
+Possible responses:
+
+- Form defensive coalitions.
+- Improve relations with other threatened countries.
+- Stop fighting one another unnecessarily.
+- Coordinate attacks against the dominant power.
+- Support countries resisting the superpower.
+- Avoid allowing one nation to conquer the entire world without meaningful opposition.
+
+Use relative military and territorial strength, growth rates, proximity, and diplomatic relations to calculate coalition pressure.
+
+Coalitions should not form automatically every time one country becomes large. The threat must be credible.
+
+### 15.6 Aid
+
+Nations should provide assistance when doing so is strategically reasonable.
+
+A helper should consider its own reserve requirements, the requester's importance, past reciprocity, and whether the aid could change the outcome of a conflict.
+
+---
+
+# PART XIII — NATIONAL PERSONALITIES
+
+## 16. Make nations behave differently
+
+Preserve the existing 14 doctrines and improve their influence on decision-making.
+
+Do not replace them with a simplistic system in which every country behaves identically.
+
+Different nations should have recognizable strategic personalities.
+
+Examples of behavioural differences:
+
+- Aggressive nations seek opportunities more frequently.
+- Defensive nations maintain stronger reserves.
+- Economic nations invest before expanding.
+- Opportunistic nations exploit distracted neighbours.
+- Expansionist nations prioritize territorial growth.
+- Cautious nations avoid risky wars.
+- Maritime nations make better use of naval opportunities.
+- Diplomatic nations seek partnerships.
+- Ambitious powers pursue regional dominance.
+- Survival-focused nations become more defensive when threatened.
+
+These personalities should influence:
+
+- Target selection.
+- Risk tolerance.
+- Military reserves.
+- Building priorities.
+- Diplomacy.
+- Coalition participation.
+- Campaign persistence.
+
+Personality should create variety, not make nations behave irrationally.
+
+Do not give any personality an unfair hidden statistical advantage.
+
+---
+
+# PART XIV — NAVAL, AIRBORNE, AND SPECIAL MILITARY SYSTEMS
+
+## 17. Improve the use of existing special military capabilities
+
+The AI should understand when existing military systems are useful.
+
+### Naval operations
+
+Nations should evaluate:
+
+- Whether a naval route is possible.
+- Whether a landing location is valuable.
+- Whether the target has adequate defences.
+- Whether the operation is economically worthwhile.
+- Whether enough troops can be transported.
+- Whether the transport route is threatened.
+
+Do not send ships toward impossible or strategically useless destinations.
+
+### Airborne operations
+
+Use paratroopers and aircraft where supported by existing mechanics.
+
+Consider:
+
+- Enemy defence.
+- SAM coverage.
+- Target value.
+- Available troops.
+- Distance.
+- Whether a landing can establish a useful foothold.
+
+### Missiles and nuclear weapons
+
+Use strategic weapons intelligently.
+
+Prioritize targets according to actual strategic value.
+
+Do not waste expensive weapons against insignificant targets.
+
+Avoid attacks against allies and protected nations.
+
+### Defensive interception
+
+SAM systems should recognize friendly forces and avoid attacking allies.
+
+All military actions must respect alliance, truce, and protection rules.
+
+---
+
+# PART XV — DIFFICULTY AND GAME BALANCE
+
+## 18. Difficulty should affect intelligence, not secretly change the rules
+
+Preserve existing difficulty levels.
+
+Easy:
+- Slower decisions.
+- Less accurate forecasts.
+- More conservative or less coordinated operations.
+- Greater tolerance for mistakes.
+
+Normal:
+- Reasonably intelligent and balanced opponents.
+- Sensible defence and expansion.
+- Occasional mistakes.
+
+Hard:
+- Better target selection.
+- Better troop allocation.
+- More effective military timing.
+- Stronger defensive awareness.
+
+Expert:
+- Highly efficient strategic decisions.
+- Better coordination.
+- Stronger campaign management.
+- More accurate threat assessments.
+
+Adaptive:
+- Adjusts behaviour according to the player's performance, within reasonable limits.
+
+Do not secretly multiply enemy troops or grant arbitrary income advantages.
+
+Existing difficulty-based advantages should remain only where already defined by the game's design.
+
+---
+
+# PART XVI — BUG FIXES AND SIMULATION CORRECTNESS
+
+## 19. Establish a reliable simulation foundation
+
+Advanced AI is useless if the underlying simulation is inconsistent.
+
+Audit and fix the following issues.
+
+### 19.1 Ownership accounting
+
+Ensure that nation territory counts always match the actual ownership grid.
+
+Every ownership change should go through a centralized ownership-update function.
+
+Prevent:
+
+- Double-counting.
+- Missing territory transfers.
+- Negative pixel counts.
+- Ghost nations.
+- Buildings remaining attached to the wrong nation.
+
+A central operation should handle:
+
+- Previous ownership.
+- New ownership.
+- Pixel counts.
+- Coordinate sums.
+- Building transfers.
+- Dirty-map updates.
+- Elimination checks.
+
+### 19.2 Nation elimination
+
+A nation must be eliminated correctly when it loses its final territory.
+
+Elimination must work regardless of whether the final territory is lost through:
+
+- Land invasion.
+- Naval landing.
+- Airborne operation.
+- Missile.
+- Nuclear weapon.
+- Any other supported ownership-changing mechanic.
+
+Eliminated nations must not continue acting.
+
+Cancel or clean up their:
+
+- Expansion waves.
+- Boats.
+- Aircraft.
+- Missiles.
+- Active campaigns.
+- Diplomatic proposals.
+- Treaties where appropriate.
+- Timers and pending actions.
+
+Credit conquests correctly and exactly once.
+
+### 19.3 Auto-expansion
+
+Verify that auto-expansion actually works.
+
+It should select legitimate frontier targets.
+
+It should not attempt to expand into the nation's own territory.
+
+It should not automatically attack other countries if the intended mechanic is expansion into unclaimed territory and tribes.
+
+### 19.4 Spawn overlap
+
+Procedural map spawning must not allow countries to overwrite one another.
+
+Use suitable minimum-distance sampling over connected land.
+
+Relax spacing carefully when necessary.
+
+Every starting nation must receive valid territory.
+
+The player must never silently spawn with zero cells.
+
+### 19.5 Peace and treaties
+
+A peace agreement must stop active hostilities appropriately.
+
+When peace, a truce, a non-aggression pact, or an alliance is established:
+
+- Prevent new prohibited attacks.
+- Cancel or recall incompatible existing waves.
+- Turn around relevant naval units.
+- Cancel or safely handle incompatible airborne and missile operations.
+- Ensure the UI and simulation agree about treaty status.
+
+### 19.6 Protection enforcement
+
+All attack paths must respect starting protection and diplomatic restrictions.
+
+Do not enforce protection only in UI click handlers.
+
+Enforce it inside the actual simulation action methods.
+
+### 19.7 Directional threat detection
+
+An attacker should not automatically be considered a nation under attack merely because it is participating in a war.
+
+Distinguish between:
+
+- Attacking another nation.
+- Being attacked by another nation.
+- Being threatened by a nearby military power.
+
+### 19.8 War duration
+
+Active wars should not incorrectly expire while attacks are still taking place.
+
+Update relevant war activity when hostile territory is actually captured.
+
+### 19.9 Troop conservation
+
+Ensure troop movement and returning troops do not silently destroy manpower.
+
+Troops rejected by a capacity limit must remain in the appropriate queue or be handled according to the existing rules.
+
+Never create or destroy troops through accounting errors.
+
+### 19.10 Dead nations acting
+
+A dead nation must not launch new attacks or complete operations after elimination.
+
+### 19.11 Friendly-fire prevention
+
+SAMs and other interception systems should not target allied units or friendly missiles.
+
+Add regression tests for every corrected issue.
+
+---
+
+# PART XVII — TESTING AND VALIDATION
+
+## 20. Build and maintain a serious simulation-testing system
+
+Do not rely on visually testing one match.
+
+Use automated simulation tests to evaluate the actual behaviour of the game.
+
+Inspect the existing `scripts/simHarness.ts`, `scripts/testBugsPhase1.ts`, and `scripts/testDiplomacy.ts`.
+
+Improve them where necessary.
+
+### 20.1 Core invariants
+
+Regularly verify:
+
+- Nation territory counts equal actual ownership-grid counts.
+- No nation has negative troops.
+- No nation has negative gold.
+- No invalid numerical values occur.
+- Dead nations do not own territory.
+- Dead nations do not control active military units.
+- Allies do not attack each other illegally.
+- Nations under truce cannot attack one another.
+- Troop transfers conserve manpower.
+- Ownership changes are correctly accounted for.
+- Victory conditions trigger correctly.
+
+### 20.2 Multi-seed simulation
+
+Run many independent matches.
+
+Use multiple:
+
+- Seeds.
+- Maps.
+- Map sizes.
+- Difficulties.
+- Starting countries.
+- Gameplay modes.
+
+Compare Classic Blitz and Advanced Blitz separately.
+
+Do not use a single successful match as proof of good AI.
+
+### 20.3 AI behaviour evaluation
+
+Measure:
+
+- Average survival time.
+- Number of wars.
+- Successful invasions.
+- Failed invasions.
+- Territory gained.
+- Territory lost.
+- Number of eliminations.
+- Average troop losses.
+- Economic development.
+- Coalition participation.
+- Frequency of multi-front wars.
+- Frequency of pointless attacks.
+- Idle or inactive nations.
+- Match duration.
+- Winner distribution.
+
+### 20.4 Balance
+
+Avoid an environment in which one doctrine or one country wins nearly every match.
+
+Avoid making Advanced Blitz so strong that the player has no meaningful opportunity to compete.
+
+The goal is challenging but entertaining gameplay.
+
+### 20.5 Compare old and new AI
+
+Where feasible, retain the previous AI behind a development-only comparison flag.
+
+Run mixed simulations to determine whether the new AI is genuinely better.
+
+Do not remove the comparison until the new system has demonstrated improvement.
+
+---
+
+# PART XVIII — PERFORMANCE
+
+## 21. Keep the game smooth
+
+The simulation may involve large pixel maps, multiple nations, expansion waves, and many military units.
+
+Performance must be considered throughout development.
+
+### Requirements
+
+- Avoid unnecessary full-map scans.
+- Cache expensive geographical calculations.
+- Update the WorldModel incrementally.
+- Reuse typed arrays and buffers where appropriate.
+- Avoid excessive temporary allocations.
+- Avoid running every nation's full strategic analysis every frame.
+- Use priority-based or time-sliced AI processing.
+- Avoid expensive pathfinding in frequent tactical updates.
+- Profile before attempting major architectural changes.
+
+A reasonable target is to keep the AI workload around a few milliseconds per frame on compact maps, subject to actual hardware and profiling.
+
+Aim for smooth simulation steps and responsive controls.
+
+Do not introduce a Web Worker unless profiling demonstrates that it is necessary. Explain the architectural consequences and obtain approval before undertaking such a major change.
+
+---
+
+# PART XIX — VISUAL DESIGN AND USER EXPERIENCE
+
+## 22. Make the game feel polished
+
+Preserve the existing visual identity while improving clarity and feedback.
+
+The game should feel like a polished real-time strategy experience.
+
+Improve:
+
+- Smooth territorial transitions.
+- Expansion-wave visibility.
+- Attack and defence feedback.
+- Military unit animations.
+- Notifications.
+- Map readability.
+- Minimap updates.
+- Building visibility.
+- Selection feedback.
+- Strategic information panels.
+
+Do not overload the screen with unnecessary information.
+
+### 22.1 Make important events understandable
+
+The player should be able to recognize:
+
+- Who is attacking whom.
+- Where a major invasion is taking place.
+- Which country is gaining territory.
+- When a nation is close to elimination.
+- When an important alliance forms.
+- When a major country becomes a superpower.
+- When a coalition forms.
+- When the player's country is under serious threat.
+
+Use clear visual and notification feedback.
+
+### 22.2 Advanced AI debug drawer
+
+Improve the existing AI debug drawer.
+
+For each nation, expose useful information such as:
+
+- Current strategic objective.
+- Current campaign state.
+- Selected enemy.
+- Current military reserve.
+- Estimated threats.
+- Active fronts.
+- Planned troop allocation.
+- Top candidate actions.
+- Reasons for selecting an action.
+- Reasons for rejecting an action.
+
+This should be a development/debugging tool, not a requirement for normal players.
+
+---
+
+# PART XX — IMPLEMENTATION ROADMAP
+
+## 23. Work in phases. Do not implement everything blindly.
+
+The project must be developed in controlled stages.
+
+**Complete one phase, test it, report the results, and stop for my approval before proceeding to the next phase.**
+
+Do not make a large collection of unrelated changes in one unverified operation.
+
+### PHASE 0 — Complete project audit
+
+Before changing code:
+
+1. Inspect the project structure.
+2. Identify the live Blitz engine.
+3. Identify legacy systems.
+4. Map the current AI architecture.
+5. Inspect existing combat forecasting.
+6. Inspect WorldModel.
+7. Inspect diplomacy.
+8. Inspect the existing simulation tests.
+9. Identify existing bugs.
+10. Identify which requested advanced features already exist.
+11. Identify any duplicate or conflicting systems.
+12. Establish baseline performance.
+
+Deliver:
+
+- Architecture summary.
+- Important files.
+- Existing functionality.
+- Confirmed bugs.
+- Missing functionality.
+- Recommended implementation sequence.
+
+**Do not modify code during this phase.**
+
+Stop and wait for approval.
+
+### PHASE 1 — Stabilize the simulation
+
+Fix critical bugs.
+
+Prioritize:
+
+- Ownership accounting.
+- Elimination.
+- Ghost nations.
+- Spawn overlap.
+- Auto-expansion.
+- Peace and treaty enforcement.
+- Protection enforcement.
+- Troop conservation.
+- Friendly-fire prevention.
+- Dead-nation actions.
+
+Add regression tests.
+
+Run the existing tests and simulation harness.
+
+Stop and report.
+
+### PHASE 2 — Introduce the two gameplay modes
+
+Implement:
+
+- Mode selection in the setup screen.
+- Configuration persistence.
+- Separate mode-specific AI decision paths.
+- Shared simulation systems where appropriate.
+- Classic-mode behaviour preservation.
+- Advanced-mode initialization.
+
+Test that Classic Blitz remains faithful to the existing gameplay.
+
+Test that Advanced Blitz can initialize without affecting Classic Blitz.
+
+Stop and report.
+
+### PHASE 3 — Improve territorial expansion and combat
+
+Implement or refine:
+
+- Troop-dependent expansion speed.
+- Organic frontier movement.
+- Terrain-aware calculations.
+- Accurate combat forecasts.
+- Improved target selection.
+- Better troop allocation.
+- Defensive reserve calculations.
+
+Use the existing combat and geographical systems wherever possible.
+
+Test the results across multiple seeds.
+
+Stop and report.
+
+### PHASE 4 — Advanced strategic AI
+
+Implement or refine:
+
+- Unified decision pipeline.
+- Strategic goals.
+- Offensive and defensive intelligence.
+- Target evaluation.
+- Campaign commitment.
+- Multi-front warfare.
+- Short-term strategic lookahead.
+- Opportunistic invasions.
+- Elimination decisions.
+- Strategic recovery.
+
+Do not add unnecessarily complicated systems.
+
+Prioritize behaviour that makes matches visibly more intelligent and entertaining.
+
+Stop and report.
+
+### PHASE 5 — Economy and diplomacy
+
+Improve:
+
+- Economic planning.
+- Building selection.
+- Building placement.
+- Alliances.
+- Peace.
+- Trust.
+- Betrayal.
+- Coalition warfare.
+- Superpower containment.
+- Military aid.
+
+Preserve existing doctrines.
+
+Stop and report.
+
+### PHASE 6 — Special military operations
+
+Improve:
+
+- Naval invasions.
+- Airborne operations.
+- Missile targeting.
+- Nuclear targeting.
+- Defensive interception.
+- Military coordination.
+
+Ensure all operations obey actual game rules.
+
+Stop and report.
+
+### PHASE 7 — Visual polish and interface
+
+Improve:
+
+- Expansion visuals.
+- Military animations.
+- Notifications.
+- Minimap.
+- Strategic feedback.
+- AI debug tools.
+- Setup screen.
+
+Ensure that the new interface is intuitive and that both gameplay modes are clearly presented.
+
+Stop and report.
+
+### PHASE 8 — Final balancing and performance
+
+Run comprehensive simulations.
+
+Compare both modes.
+
+Evaluate the different doctrines.
+
+Measure performance.
+
+Fix remaining issues.
+
+Provide final recommendations for balance.
+
+Do not claim the game is finished if important tests still fail.
+
+---
+
+# PART XXI — IMPORTANT ADVANCED AI ALGORITHMS
+
+## 24. Use sophisticated algorithms only where they provide real benefits
+
+The following are recommended implementation strategies for Advanced Blitz.
+
+Do not add them merely for architectural complexity.
+
+### 24.1 Combat forecasting
+
+Use a shared combat model to estimate:
+
+- Expected land gained.
+- Expected troop losses.
+- Time to breakthrough.
+- Probability of success.
+- Strategic value.
+
+Calibrate forecasts using actual simulation results.
+
+### 24.2 Terrain-aware geographical calculations
+
+Use cached coarse-grid pathfinding and real frontier positions.
+
+Consider land terrain, sea routes, and defensive modifiers.
+
+### 24.3 Marginal-value force allocation
+
+Distribute surplus troops according to the additional strategic value of each commitment.
+
+Do not allocate troops solely based on fixed percentages.
+
+### 24.4 Campaign commitment
+
+Maintain a strategic target long enough to complete meaningful operations.
+
+Allow the plan to change when circumstances genuinely change.
+
+### 24.5 Short-term strategic lookahead
+
+For the strongest few candidate actions, simulate a limited future horizon.
+
+Consider:
+
+- Expected territorial gains.
+- Likely enemy responses.
+- Third-party reactions.
+- Troop losses.
+- Exposure of newly acquired borders.
+
+Use a limited horizon of approximately 30–45 seconds if this is computationally affordable.
+
+Do not attempt expensive full-game-tree searches.
+
+---
+
+# PART XXII — WHAT MAKES THE GAME ENJOYABLE
+
+## 25. Optimize for entertainment, not just AI intelligence
+
+A technically intelligent AI does not automatically create an enjoyable game.
+
+The game should produce interesting situations.
+
+Examples:
+
+- A small country survives against a much larger neighbour through good defensive positioning.
+- Two powerful countries fight an intense war while a third country takes advantage of their weakness.
+- A nation becomes dominant and other countries form a coalition against it.
+- A country launches a major invasion with a visibly powerful advancing frontier.
+- A nation successfully defends its territory and counterattacks.
+- A weak country survives through diplomacy.
+- A country becomes a regional power through economic growth and carefully selected wars.
+- A successful invasion leads to further expansion.
+- A failed invasion forces a nation to reconsider its strategy.
+- A large war changes the balance of power across an entire region.
+
+These situations should emerge naturally from the game systems.
+
+Do not script fixed events that happen regardless of circumstances.
+
+### 25.1 Avoid repetitive matches
+
+Do not allow every match to follow the same sequence.
+
+Encourage variation through:
+
+- Different starting positions.
+- Different national personalities.
+- Geography.
+- Resource availability.
+- Strategic decisions.
+- Diplomatic relationships.
+- Military opportunities.
+- Seeded randomness.
+
+### 25.2 Avoid excessive aggression
+
+A game in which every country immediately attacks every neighbour becomes chaotic and repetitive.
+
+Countries should sometimes:
+
+- Expand peacefully.
+- Build their economy.
+- Strengthen their defences.
+- Wait for a better opportunity.
+- Negotiate.
+- Recover after war.
+- Form alliances.
+
+### 25.3 Avoid passive nations
+
+At the same time, countries should not sit idle indefinitely.
+
+Every nation should continuously evaluate its circumstances and pursue a sensible objective.
+
+If it cannot safely expand, it should consider economic development, defensive preparation, diplomacy, or another viable strategy.
+
+### 25.4 Make major events feel important
+
+Major wars, invasions, eliminations, alliances, and territorial breakthroughs should be visually and strategically meaningful.
+
+The player should feel that the world is evolving independently rather than simply watching a collection of random attacks.
+
+---
+
+# PART XXIII — FINAL ACCEPTANCE CRITERIA
+
+## 26. The project is complete only when these requirements are met
+
+### Classic Blitz
+
+- Retains the original gameplay identity.
+- Original controls and mechanics work.
+- Original pacing remains recognizable.
+- Essential bugs are fixed.
+- No advanced AI behaviour leaks into Classic mode.
+- Existing features remain available.
+
+### Advanced Blitz
+
+- Nations defend themselves intelligently.
+- Nations identify weak and distracted neighbours.
+- Nations select worthwhile invasion targets.
+- Nations maintain appropriate reserves.
+- Nations exploit successful military operations.
+- Nations abandon failing campaigns when necessary.
+- Nations coordinate multiple fronts intelligently.
+- Nations manage their economy.
+- Nations use military buildings appropriately.
+- Nations use naval and airborne capabilities where feasible.
+- Nations form sensible alliances and coalitions.
+- Nations recognize and respond to superpowers.
+- Different doctrines create distinct behaviour.
+- Territorial expansion responds meaningfully to troop commitment.
+- Expansion remains smooth and visually convincing.
+
+### Technical quality
+
+- No critical simulation invariants fail.
+- No ghost nations.
+- No incorrect ownership counts.
+- No illegal attacks through treaties.
+- No dead nations continuing operations.
+- No troop accounting errors.
+- Same seed produces reproducible results.
+- No major performance regressions.
+- TypeScript checks pass.
+- Production build succeeds.
+- Existing regression tests pass.
+- New tests cover the implemented features.
+
+### Gameplay quality
+
+- Matches do not become repetitive.
+- Nations are neither excessively passive nor irrationally aggressive.
+- The player has meaningful opportunities to expand, defend, negotiate, and fight.
+- Advanced mode is more strategically interesting than Classic mode.
+- Both modes remain enjoyable in their own right.
+
+---
+
+# PART XXIV — REPORTING REQUIREMENTS
+
+After completing each phase, provide a concise but technically meaningful report containing:
+
+1. Files inspected.
+2. Files modified.
+3. Features implemented.
+4. Bugs fixed.
+5. Tests executed.
+6. Actual test results.
+7. Performance measurements.
+8. Known limitations.
+9. Any features not implemented.
+10. Whether the phase is ready for approval.
+
+Do not report a test as passing if it was not executed.
+
+Do not silently skip difficult requirements.
+
+Do not proceed to the next phase without approval.
+
+If a requested feature is already implemented correctly, report that rather than rewriting it.
+
+If a feature cannot be implemented safely without changing the core gameplay, explain why and propose a less disruptive alternative.
+
+---
+
+# FINAL DESIGN PRINCIPLE
+
+The game must have two identities:
+
+**CLASSIC BLITZ:** The familiar, fast, straightforward original experience.
+
+**ADVANCED BLITZ:** The same core game, but with nations that behave more intelligently, expand more convincingly, fight more strategically, defend their territory, exploit opportunities, manage resources, and respond to the changing balance of power.
+
+Do not sacrifice the original Blitz experience to create an unnecessarily complicated strategy simulator.
+
+Do not sacrifice advanced strategic depth merely to keep implementation simple.
+
+Build a stable foundation, preserve the original gameplay, and make the advanced mode genuinely exciting.
+
+The ultimate goal is a living world in which every match develops its own story through intelligent decisions, convincing territorial expansion, meaningful wars, unexpected alliances, dramatic reversals, and satisfying victories.
+
+**Make the game better to play, not merely more complicated to code.**

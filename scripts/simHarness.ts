@@ -1,7 +1,7 @@
 import { createCanvas } from '@napi-rs/canvas';
 import { BLITZ_SIM_CONFIG } from '../src/config/blitzConfig';
 import { BlitzSimulation } from '../src/engine/blitzSim';
-import type { BlitzConfig, MapRegionId } from '../src/types/blitz';
+import type { BlitzConfig, GameplayMode, MapRegionId } from '../src/types/blitz';
 
 /**
  * Headless Node harness for World Conquest Blitz.
@@ -200,7 +200,7 @@ function checkInvariants(
   }
 }
 
-function runSingleMatch(region: MapRegionId, seed: number): RunStats {
+function runSingleMatch(region: MapRegionId, seed: number, gameplayMode: GameplayMode): RunStats {
   const config: BlitzConfig = {
     mapRegion: region,
     worldSize: 'compact',
@@ -211,6 +211,7 @@ function runSingleMatch(region: MapRegionId, seed: number): RunStats {
     playerCountryName: 'United States',
     playerCountryCode: 'US',
     seed,
+    gameplayMode,
   };
 
   const sim = new BlitzSimulation(config);
@@ -332,16 +333,18 @@ function runSingleMatch(region: MapRegionId, seed: number): RunStats {
 function main(): void {
   installHeadlessDomStubs();
 
+  const modeArg = process.argv.find((a) => a.startsWith('--mode='));
+  const mode: GameplayMode = modeArg?.endsWith('advanced') ? 'advanced' : 'classic';
   const regions: MapRegionId[] = ['world', 'procedural'];
   const seeds = [7, 42, 99];
   const results: RunStats[] = [];
 
-  console.log('=== World Conquest Blitz Headless Simulation Harness (compact, 8 sim min) ===');
+  console.log(`=== World Conquest Blitz Headless Simulation Harness (compact, 8 sim min, mode=${mode}) ===`);
   console.log('Alive rule: alive === true iff nation owns >= 1 cell in ownerGrid.\n');
 
   for (const region of regions) {
     for (const seed of seeds) {
-      const stats = runSingleMatch(region, seed);
+      const stats = runSingleMatch(region, seed, mode);
       results.push(stats);
       const totalViolationCount = Object.values(stats.violations).reduce((s, v) => s + v.count, 0);
       console.log(

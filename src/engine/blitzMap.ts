@@ -3,7 +3,7 @@ import type { GeometryCollection, Topology } from 'topojson-specification';
 import countries50m from 'world-atlas/countries-50m.json';
 import { fbm2D } from './rng';
 import { BLITZ_COMBAT_CONFIG } from '../config/blitzConfig';
-import type { BlitzMapData, MapRegionId, WorldSizeId } from '../types/blitz';
+import type { BlitzMapData, LandmassMeta, MapRegionId, WorldSizeId } from '../types/blitz';
 
 interface Bounds {
   minLon: number;
@@ -20,10 +20,10 @@ export const REGION_BOUNDS: Record<MapRegionId, Bounds> = {
 };
 
 const SIZE_DIMS: Record<WorldSizeId, { width: number; height: number }> = {
-  compact: { width: 1440, height: 760 },
-  standard: { width: 2048, height: 1056 },
-  large: { width: 2560, height: 1312 },
-  huge: { width: 3072, height: 1560 },
+  compact: { width: 2160, height: 1140 },
+  standard: { width: 3072, height: 1584 },
+  large: { width: 3840, height: 1968 },
+  huge: { width: 4608, height: 2340 },
 };
 
 /**
@@ -79,6 +79,108 @@ function computeDefenseGrid(terrain: Uint8Array): Float32Array {
     out[i] = mods[terrain[i]] ?? 1.0;
   }
   return out;
+}
+
+function buildLandmassRegistry(
+  terrain: Uint8Array,
+  width: number,
+  height: number
+): { landmassIdGrid: Int32Array; landmasses: LandmassMeta[] } {
+  const total = width * height;
+  const landmassIdGrid = new Int32Array(total);
+  landmassIdGrid.fill(-1);
+  const queue = new Int32Array(total);
+  const landmasses: LandmassMeta[] = [];
+  const minSignificantPx = Math.max(220, Math.round(total * 0.00018));
+
+  for (let i = 0; i < total; i++) {
+    if (terrain[i] === 0 || landmassIdGrid[i] !== -1) continue;
+    const lmId = landmasses.length;
+    landmassIdGrid[i] = lmId;
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = i;
+
+    let sumX = 0;
+    let sumY = 0;
+    let minX = width;
+    let maxX = 0;
+    let minY = height;
+    let maxY = 0;
+    const coastRaw: number[] = [];
+
+    while (head < tail) {
+      const cur = queue[head++];
+      const cx = cur % width;
+      const cy = (cur / width) | 0;
+      sumX += cx;
+      sumY += cy;
+      if (cx < minX) minX = cx;
+      if (cx > maxX) maxX = cx;
+      if (cy < minY) minY = cy;
+      if (cy > maxY) maxY = cy;
+
+      let isCoast = cx === 0 || cy === 0 || cx === width - 1 || cy === height - 1;
+      if (cx > 0) {
+        const ni = cur - 1;
+        if (terrain[ni] === 0) isCoast = true;
+        else if (landmassIdGrid[ni] === -1) {
+          landmassIdGrid[ni] = lmId;
+          queue[tail++] = ni;
+        }
+      }
+      if (cx < width - 1) {
+        const ni = cur + 1;
+        if (terrain[ni] === 0) isCoast = true;
+        else if (landmassIdGrid[ni] === -1) {
+          landmassIdGrid[ni] = lmId;
+          queue[tail++] = ni;
+        }
+      }
+      if (cy > 0) {
+        const ni = cur - width;
+        if (terrain[ni] === 0) isCoast = true;
+        else if (landmassIdGrid[ni] === -1) {
+          landmassIdGrid[ni] = lmId;
+          queue[tail++] = ni;
+        }
+      }
+      if (cy < height - 1) {
+        const ni = cur + width;
+        if (terrain[ni] === 0) isCoast = true;
+        else if (landmassIdGrid[ni] === -1) {
+          landmassIdGrid[ni] = lmId;
+          queue[tail++] = ni;
+        }
+      }
+      if (isCoast) {
+        coastRaw.push(cur);
+      }
+    }
+
+    const totalPixels = tail;
+    const coastSamples: Array<[number, number]> = [];
+    if (coastRaw.length > 0 && totalPixels >= minSignificantPx) {
+      const take = Math.min(200, coastRaw.length);
+      const stride = coastRaw.length / take;
+      for (let s = 0; s < take; s++) {
+        const cIdx = coastRaw[Math.floor(s * stride)];
+        coastSamples.push([cIdx % width, (cIdx / width) | 0]);
+      }
+    }
+
+    landmasses.push({
+      id: lmId,
+      totalPixels,
+      cx: sumX / totalPixels,
+      cy: sumY / totalPixels,
+      radius: Math.max(16, Math.hypot(maxX - minX, maxY - minY) * 0.5),
+      isSignificant: totalPixels >= minSignificantPx,
+      coastSamples,
+    });
+  }
+
+  return { landmassIdGrid, landmasses };
 }
 
 /**
@@ -277,6 +379,7 @@ export function generateBlitzMap(
     totalLandPixels = smoothTerrainAndCoast(terrain, width, height) || totalLandPixels;
     const coastDist = computeCoastDist(terrain, width, height);
     const defenseModifier = computeDefenseGrid(terrain);
+    const { landmassIdGrid, landmasses } = buildLandmassRegistry(terrain, width, height);
     return {
       region,
       size,
@@ -285,6 +388,8 @@ export function generateBlitzMap(
       terrain,
       coastDist,
       defenseModifier,
+      landmassIdGrid,
+      landmasses,
       totalLandPixels: Math.max(1, totalLandPixels),
       seed,
       bounds,
@@ -359,6 +464,7 @@ export function generateBlitzMap(
   totalLandPixels = smoothTerrainAndCoast(terrain, width, height) || totalLandPixels;
   const coastDist = computeCoastDist(terrain, width, height);
   const defenseModifier = computeDefenseGrid(terrain);
+  const { landmassIdGrid, landmasses } = buildLandmassRegistry(terrain, width, height);
   return {
     region,
     size,
@@ -367,6 +473,8 @@ export function generateBlitzMap(
     terrain,
     coastDist,
     defenseModifier,
+    landmassIdGrid,
+    landmasses,
     totalLandPixels: Math.max(1, totalLandPixels),
     seed,
     bounds,

@@ -28,6 +28,7 @@ import {
   Rocket,
   Shield,
   Ship,
+  SlidersHorizontal,
   Sparkles,
   Star,
   Swords,
@@ -40,12 +41,14 @@ import { BlitzCanvas, type BlitzCanvasHandle } from './components/BlitzCanvas';
 import { BlitzMinimap } from './components/BlitzMinimap';
 import { AdvantagesModal, BlitzVictoryModal, BreakAllianceModal, DiplomacyModal, HowToPlayModal } from './components/BlitzModals';
 import { BlitzSetup } from './components/BlitzSetup';
+import { ExpansionControlsPanel } from './components/ExpansionControlsPanel';
 import { NotificationsHub } from './components/NotificationsHub';
 import { BLITZ_ERAS, formatShortNum } from './data/blitzEras';
-import { BLITZ_SIM_CONFIG } from './config/blitzConfig';
+import { BLITZ_SIM_CONFIG, DEFAULT_EXPANSION_CONTROLS } from './config/blitzConfig';
 import { BlitzSimulation } from './engine/blitzSim';
 import { DOCTRINES } from './engine/diplomacy/doctrines';
 import { soundEngine } from './engine/sound';
+import { loadSavedSettings, saveConfigPatch, saveSettings } from './utils/settingsStorage';
 import type { BlitzConfig, BuildingSlotId } from './types/blitz';
 
 const SEND_PERCENTS = BLITZ_SIM_CONFIG.sendPercents;
@@ -91,9 +94,9 @@ function SlotIcon({ id, className }: { id: BuildingSlotId; className?: string })
 export default function App() {
   const [sim, setSim] = useState<BlitzSimulation | null>(null);
   const [, setTick] = useState(0);
-  const [speed, setSpeed] = useState(1);
+  const [speed, setSpeed] = useState<number>(() => loadSavedSettings().gameSpeed);
   const [paused, setPaused] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState<boolean>(() => loadSavedSettings().soundMuted);
   const [showHelp, setShowHelp] = useState(false);
   const [showAdvantages, setShowAdvantages] = useState(false);
   const [showDiplomacy, setShowDiplomacy] = useState(false);
@@ -101,6 +104,7 @@ export default function App() {
   const [showNotifications, setShowNotifications] = useState(false);
   const [notificationsTab, setNotificationsTab] = useState<'offers' | 'aid' | 'world'>('offers');
   const [showTradeHub, setShowTradeHub] = useState(false);
+  const [showExpansionControls, setShowExpansionControls] = useState(false);
   const [showAIDebug, setShowAIDebug] = useState(false);
   const [viewport, setViewport] = useState({ x: 0, y: 0, w: 1, h: 1 });
   const [contextNationId, setContextNationId] = useState<number | null>(null);
@@ -110,11 +114,23 @@ export default function App() {
 
   const forceRefresh = useCallback(() => setTick((t) => t + 1), []);
 
+  useEffect(() => {
+    const saved = loadSavedSettings();
+    soundEngine.muted = saved.soundMuted;
+  }, []);
+
   const launchGame = useCallback((config: BlitzConfig) => {
     soundEngine.playClick();
-    const s = new BlitzSimulation(config, () => setTick((t) => t + 1));
+    saveConfigPatch(config);
+    const saved = loadSavedSettings();
+    const fullConfig: BlitzConfig = {
+      ...config,
+      autoExpand: saved.autoExpand,
+      sendPercent: saved.sendPercent,
+    };
+    const s = new BlitzSimulation(fullConfig, () => setTick((t) => t + 1));
     setSim(s);
-    setSpeed(1);
+    setSpeed(saved.gameSpeed);
     setPaused(false);
     setContextNationId(null);
     setShowAdvantages(false);
@@ -155,7 +171,15 @@ export default function App() {
   useEffect(() => {
     if (!sim) return;
     const onKey = (e: KeyboardEvent) => {
+      const tgt = e.target as HTMLElement | null;
+      const inInput =
+        !!tgt &&
+        (tgt.tagName === 'INPUT' ||
+          tgt.tagName === 'TEXTAREA' ||
+          tgt.tagName === 'SELECT' ||
+          tgt.isContentEditable);
       if (e.code === 'Space') {
+        if (inInput) return;
         e.preventDefault();
         setPaused((p) => !p);
       } else if (e.key === 'Escape') {
@@ -165,6 +189,7 @@ export default function App() {
         setShowAdvantages(false);
         setShowDiplomacy(false);
         setShowNotifications(false);
+        setShowExpansionControls(false);
         setShowAIDebug(false);
         setShowHelp(false);
         forceRefresh();
@@ -200,7 +225,10 @@ export default function App() {
     ? eraCfg.actions.find((a) => a.id === sim.activeBuildSlot)
     : null;
 
-  const ctxNation = contextNationId !== null ? sim.nations[contextNationId] : null;
+  const ctxNation =
+    contextNationId !== null && sim.nations[contextNationId]?.alive
+      ? sim.nations[contextNationId]
+      : null;
   const incomingAttacks = sim.getIncomingPlayerAttacks();
   const pendingProposals = sim.diplomacy.getPendingPlayerProposals(player.id);
   const onScreenProposals = sim.getOnScreenProposals();
@@ -326,7 +354,13 @@ export default function App() {
       <div className="absolute top-2.5 right-2.5 flex flex-col items-end gap-1.5 z-20">
         <div className="flex items-center gap-1">
           <button
-            onClick={() => setSpeed((s) => SPEEDS[(SPEEDS.indexOf(s) + 1) % SPEEDS.length])}
+            onClick={() =>
+              setSpeed((s) => {
+                const next = SPEEDS[(SPEEDS.indexOf(s) + 1) % SPEEDS.length];
+                saveSettings({ gameSpeed: next });
+                return next;
+              })
+            }
             className="w-9 h-9 rounded bg-[#0E192B]/92 border border-slate-700 hover:border-[#F3C63F] text-xs font-mono-num font-bold text-white cursor-pointer"
             title="Cycle simulation speed"
           >
@@ -372,6 +406,7 @@ export default function App() {
               const nm = !muted;
               soundEngine.muted = nm;
               setMuted(nm);
+              saveSettings({ soundMuted: nm });
             }}
             className="w-9 h-9 rounded bg-[#0E192B]/92 border border-slate-700 hover:border-[#F3C63F] flex items-center justify-center text-white cursor-pointer"
             title="Toggle Audio"
@@ -456,6 +491,17 @@ export default function App() {
             <Minus className="w-4 h-4" />
           </button>
           <button
+            onClick={() => setShowExpansionControls((v) => !v)}
+            className={`w-9 h-9 rounded border flex items-center justify-center cursor-pointer transition-colors ${
+              showExpansionControls
+                ? 'bg-[#F3C63F] border-[#FFF3C4] text-[#101824]'
+                : 'bg-[#0B172A]/92 border-slate-700 hover:border-[#F3C63F] text-white'
+            }`}
+            title="Expansion Designs & Territorial Expansion Controls"
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+          </button>
+          <button
             onClick={() => setShowAIDebug((v) => !v)}
             className={`w-9 h-9 rounded border flex items-center justify-center cursor-pointer transition-colors ${
               showAIDebug
@@ -474,6 +520,41 @@ export default function App() {
             <Swords className="w-4 h-4" />
           </button>
         </div>
+
+        {showExpansionControls && (
+          <div className="pointer-events-auto w-[min(340px,86vw)] max-h-[68vh] overflow-y-auto bg-[#0B172A]/96 border border-[#F3C63F]/70 rounded-md p-3 shadow-2xl text-left">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-bold text-white">Expansion Pattern &amp; Controls</span>
+              <button
+                onClick={() => setShowExpansionControls(false)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+                title="Close panel"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <ExpansionControlsPanel
+              compact
+              design={sim.expansionDesign}
+              controls={sim.expansionControls}
+              onChangeDesign={(id) => {
+                sim.setExpansionDesign(id);
+                saveConfigPatch({ expansionDesign: id });
+                forceRefresh();
+              }}
+              onChangeControl={(key, value) => {
+                sim.setExpansionControls({ [key]: value });
+                saveConfigPatch({ expansionControls: { [key]: value } });
+                forceRefresh();
+              }}
+              onResetControls={() => {
+                sim.resetExpansionControls();
+                saveConfigPatch({ expansionControls: { ...DEFAULT_EXPANSION_CONTROLS } });
+                forceRefresh();
+              }}
+            />
+          </div>
+        )}
       </div>
 
       {/* CENTER START PROMPT (only shown before the match begins) */}
@@ -827,33 +908,45 @@ export default function App() {
                   </button>
                 )}
                 {isAlly && (
-                  <>
-                    <button
-                      onClick={() => sim.requestTroopsFrom(ctxNation.id)}
-                      className="px-2.5 py-1 rounded bg-[#1E3A5F] hover:bg-[#2B5286] border border-slate-600 text-[11px] font-bold text-emerald-200 cursor-pointer"
-                    >
-                      Ask troops
-                    </button>
-                    <button
-                      onClick={() => sim.sendTroopsTo(ctxNation.id, 0.15)}
-                      className="px-2.5 py-1 rounded bg-[#1E3A5F] hover:bg-[#2B5286] border border-slate-600 text-[11px] font-bold text-sky-200 cursor-pointer"
-                    >
-                      Send 15%
-                    </button>
-                    <button
-                      onClick={() => sim.demandTroopsFrom(ctxNation.id)}
-                      className="px-2.5 py-1 rounded bg-[#2B1F3A] hover:bg-[#3F2A54] border border-purple-500/50 text-[11px] font-bold text-purple-200 cursor-pointer"
-                    >
-                      Demand troops
-                    </button>
-                  </>
+                  <button
+                    onClick={() => sim.sendTroopsTo(ctxNation.id, 0.15)}
+                    className="px-2.5 py-1 rounded bg-[#1E3A5F] hover:bg-[#2B5286] border border-slate-600 text-[11px] font-bold text-sky-200 cursor-pointer"
+                  >
+                    Send 15%
+                  </button>
                 )}
-                <button
-                  onClick={() => sim.offerPeaceTo(ctxNation.id)}
-                  className="px-2.5 py-1 rounded bg-[#1E3A5F] hover:bg-[#2B5286] border border-slate-600 text-[11px] font-bold text-slate-100 cursor-pointer"
-                >
-                  Peace
-                </button>
+                {(() => {
+                  const hasPeace = sim.hasPeaceTreatyWith(ctxNation.id);
+                  const peaceRem = sim.getPeaceRemainingWith(ctxNation.id);
+                  if (hasPeace) {
+                    return (
+                      <button
+                        onClick={() => {
+                          sim.withdrawPeaceWith(ctxNation.id);
+                          forceRefresh();
+                        }}
+                        title="Immediately cancel peace treaty & truce (incurs diplomatic trust & reputation penalties)"
+                        className="px-2.5 py-1 rounded bg-[#8B1E24] hover:bg-[#A62830] border border-amber-400/75 text-[11px] font-bold text-white cursor-pointer whitespace-nowrap flex items-center gap-1.5"
+                      >
+                        <span>Withdraw Peace</span>
+                        {peaceRem > 0 && (
+                          <span className="font-mono-num text-[10px] text-amber-200">{Math.ceil(peaceRem)}s</span>
+                        )}
+                      </button>
+                    );
+                  }
+                  return (
+                    <button
+                      onClick={() => {
+                        sim.offerPeaceTo(ctxNation.id);
+                        forceRefresh();
+                      }}
+                      className="px-2.5 py-1 rounded bg-[#1E3A5F] hover:bg-[#2B5286] border border-slate-600 text-[11px] font-bold text-slate-100 cursor-pointer whitespace-nowrap"
+                    >
+                      Peace
+                    </button>
+                  );
+                })()}
                 <button
                   onClick={() => sim.toggleTrade(ctxNation.id)}
                   className={`px-2.5 py-1 rounded border text-[11px] font-bold cursor-pointer ${
@@ -898,7 +991,9 @@ export default function App() {
             <div className="flex items-center gap-1.5 shrink-0">
               {!activeSlotDef.isWeapon && (
                 <button
+                  disabled={sim.stage !== 'PLAYING' || !player.alive}
                   onClick={() => {
+                    if (sim.stage !== 'PLAYING' || !player.alive) return;
                     const spot = sim.getOptimalBuildSpot(player, activeSlotDef.id);
                     if (spot) {
                       sim.placeBuildingOrWeapon(player, activeSlotDef.id, spot[0], spot[1]);
@@ -906,7 +1001,7 @@ export default function App() {
                       forceRefresh();
                     }
                   }}
-                  className="px-2.5 py-0.5 rounded bg-[#2B5D9E] hover:bg-[#3A75C2] text-white font-semibold cursor-pointer"
+                  className="px-2.5 py-0.5 rounded bg-[#2B5D9E] hover:bg-[#3A75C2] disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold cursor-pointer"
                 >
                   Place it for me
                 </button>
@@ -945,6 +1040,7 @@ export default function App() {
                 checked={sim.autoExpand}
                 onChange={(e) => {
                   sim.autoExpand = e.target.checked;
+                  saveSettings({ autoExpand: e.target.checked });
                   forceRefresh();
                 }}
                 className="accent-[#F3C63F] w-3.5 h-3.5"
@@ -993,6 +1089,7 @@ export default function App() {
                 key={pct}
                 onClick={() => {
                   sim.sendPercent = pct;
+                  saveSettings({ sendPercent: pct });
                   forceRefresh();
                 }}
                 className={`flex-1 py-1 rounded text-[11px] font-mono-num font-bold border cursor-pointer ${
@@ -1005,19 +1102,40 @@ export default function App() {
               </button>
             );
           })}
-          <button
-            onClick={() => sim.buyEmergencyTroops()}
-            disabled={player.gold < 80_000}
-            className="px-2.5 py-1 rounded bg-[#1B3354] hover:bg-[#274875] disabled:opacity-40 border border-slate-600 text-[10px] font-bold text-center leading-tight cursor-pointer shrink-0"
-          >
-            <div>+20% Troops</div>
-            <div className="text-[#F3C63F] font-mono-num">80.0K</div>
-          </button>
+          {(() => {
+            const emerCd = sim.emergencyTroopsCooldownRemaining;
+            const emerDisabled =
+              player.gold < BLITZ_SIM_CONFIG.emergencyTroopsCost ||
+              emerCd > 0 ||
+              sim.stage !== 'PLAYING' ||
+              !player.alive;
+            return (
+              <button
+                onClick={() => sim.buyEmergencyTroops()}
+                disabled={emerDisabled}
+                className="px-2.5 py-1 rounded bg-[#1B3354] hover:bg-[#274875] disabled:opacity-40 disabled:cursor-not-allowed border border-slate-600 text-[10px] font-bold text-center leading-tight cursor-pointer shrink-0 min-w-[68px]"
+              >
+                <div>+20% Troops</div>
+                <div className="text-[#F3C63F] font-mono-num">
+                  {emerCd > 0 ? `${Math.ceil(emerCd)}s` : formatShortNum(BLITZ_SIM_CONFIG.emergencyTroopsCost)}
+                </div>
+              </button>
+            );
+          })()}
         </div>
 
-        {/* 13 Era-Specific Building & Weapon Icon Slots */}
-        <div className="grid grid-cols-7 sm:grid-cols-[repeat(13,minmax(0,1fr))] gap-1">
-          {eraCfg.actions.map((act) => {
+        {/* Era-Specific Building & Weapon Icon Slots (Barracks hidden in Classic mode) */}
+        <div
+          className={`grid gap-1 ${
+            sim.gameplayMode === 'classic'
+              ? 'grid-cols-6 sm:grid-cols-[repeat(12,minmax(0,1fr))]'
+              : 'grid-cols-7 sm:grid-cols-[repeat(13,minmax(0,1fr))]'
+          }`}
+        >
+          {(sim.gameplayMode === 'classic'
+            ? eraCfg.actions.filter((a) => a.id !== 'barracks')
+            : eraCfg.actions
+          ).map((act) => {
             const cost = sim.getActionCost(act.id, player);
             const count = player.buildingCounts[act.id] || 0;
             const affordable = player.gold >= cost;
@@ -1111,11 +1229,7 @@ export default function App() {
         <BlitzVictoryModal
           sim={sim}
           onContinue={() => {
-            sim.winnerId = null;
-            sim.winReason = null;
-            sim.stage = 'PLAYING';
-            sim.config.matchDurationMinutes = null;
-            sim.config.goalAreaPercent = 100;
+            sim.continueAsSpectator();
             forceRefresh();
           }}
           onRestart={() => setSim(null)}

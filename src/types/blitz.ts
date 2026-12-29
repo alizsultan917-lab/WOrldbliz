@@ -8,6 +8,31 @@ export type MapRegionId = 'world' | 'asia' | 'europe' | 'procedural';
 export type WorldSizeId = 'compact' | 'standard' | 'large' | 'huge';
 export type EraId = 'ancient' | 'industrial' | 'modern';
 export type DifficultyId = 'easy' | 'normal' | 'hard' | 'expert' | 'adaptive';
+export type GameplayMode = 'classic' | 'advanced';
+
+export type ExpansionDesignId =
+  | 'balanced_tide'
+  | 'blitz_spearhead'
+  | 'concentric_shockwave'
+  | 'pincer_envelopment'
+  | 'coastal_ribbon'
+  | 'diamond_phalanx'
+  | 'crossfire_axes'
+  | 'spiral_vortex'
+  | 'tendril_fingers'
+  | 'hexagonal_lattice'
+  | 'serrated_sawtooth'
+  | 'starburst_surge';
+
+export interface ExpansionControlsConfig {
+  baseSpeed: number;
+  defeatCollapseSurge: number;
+  landmassFinishAccel: number;
+  troopStrengthScale: number;
+  multiDirectionBias: number;
+  narrowSpaceCompression: number;
+  combatPressureResponse: number;
+}
 
 export type BuildingSlotId =
   | 'city'
@@ -62,6 +87,11 @@ export interface BlitzConfig {
   diplomacyRandomnessEnabled?: boolean;
   diplomacyRandomnessScale?: number;
   negotiatedAllianceExits?: boolean;
+  gameplayMode?: GameplayMode;
+  expansionDesign?: ExpansionDesignId;
+  expansionControls?: ExpansionControlsConfig;
+  autoExpand?: boolean;
+  sendPercent?: number;
 }
 
 export interface FlagSpec {
@@ -143,6 +173,7 @@ export interface Nation {
   sumX: number;
   sumY: number;
   pixels: number;
+  peakPixels?: number;
   largestComponentPixels?: number;
   troops: number;
   troopCap: number;
@@ -190,6 +221,10 @@ export interface ExpansionWave {
   targetRate: number; // unclamped/clamped formula target rate
   frontX: number; // rolling front center X for red troop badge
   frontY: number; // rolling front center Y for red troop badge
+  originX?: number;
+  originY?: number;
+  targetX?: number;
+  targetY?: number;
   color: string;
   active: boolean;
 }
@@ -308,6 +343,40 @@ export interface NewsItem {
   category?: 'player' | 'world' | 'combat' | 'economy';
 }
 
+export interface LandmassMeta {
+  id: number;
+  totalPixels: number;
+  cx: number;
+  cy: number;
+  radius: number;
+  isSignificant: boolean;
+  coastSamples: Array<[number, number]>;
+}
+
+export interface CaptureTrailDot {
+  x: number;
+  y: number;
+  color: string;
+  age: number;
+  duration: number;
+  designId: ExpansionDesignId;
+}
+
+export interface TacticalShockwaveFx {
+  id: number;
+  kind: 'nation_defeat' | 'landmass_conquest';
+  x: number;
+  y: number;
+  radius: number;
+  age: number;
+  duration: number;
+  color: string;
+  accentColor: string;
+  title: string;
+  subtitle?: string;
+  borderSamples?: Array<[number, number]>;
+}
+
 export type GameStage = 'SETUP' | 'CHOOSING_START' | 'PLAYING' | 'GAME_OVER';
 
 export interface BlitzMapData {
@@ -318,6 +387,8 @@ export interface BlitzMapData {
   terrain: Uint8Array; // 0 ocean, 1 coast/plains, 2 forest/grass, 3 desert, 4 hills, 5 mountains, 6 tundra
   coastDist: Uint8Array; // 0 = land, 1..6 = pixel distance from nearest land for smooth ocean shelf glow
   defenseModifier: Float32Array; // terrain-based cell defense multiplier
+  landmassIdGrid: Int32Array; // -1 for ocean, 0..N-1 connected landmass id
+  landmasses: LandmassMeta[];
   totalLandPixels: number;
   seed: number;
   bounds: { minLon: number; maxLon: number; minLat: number; maxLat: number };

@@ -202,7 +202,7 @@ export const BlitzVictoryModal: React.FC<{
             onClick={onContinue}
             className="flex-1 py-2.5 rounded border border-slate-600 bg-[#1B2E4B] hover:border-[#F3C63F] text-white text-xs font-semibold cursor-pointer"
           >
-            Continue (∞)
+            {sim.getPlayer()?.alive ? 'Continue (∞)' : 'Spectate (∞)'}
           </button>
           <button
             onClick={onRestart}
@@ -551,6 +551,8 @@ export const DiplomacyModal: React.FC<{
                     const prof = sim.diplomacy.getProfile(n.id);
                     const rel = sim.diplomacy.getRelation(n.id, player.id);
                     const isAlly = player.allies.includes(n.id);
+                    const hasPeace = sim.hasPeaceTreatyWith(n.id);
+                    const peaceRem = sim.getPeaceRemainingWith(n.id);
                     return (
                       <div
                         key={n.id}
@@ -568,6 +570,11 @@ export const DiplomacyModal: React.FC<{
                             <div className="font-bold text-white leading-tight flex items-center gap-1.5">
                               <span>{n.name}</span>
                               {isAlly && <span className="text-[10px] text-emerald-400 font-semibold">(Ally)</span>}
+                              {hasPeace && (
+                                <span className="text-[10px] font-mono-num text-sky-300 font-semibold">
+                                  ({peaceRem > 0 ? `Truce ${Math.ceil(peaceRem)}s` : 'Peace Pact'})
+                                </span>
+                              )}
                               {rel.betrayalMemory.length > 0 && (
                                 <span className="text-[9px] px-1.5 py-0.5 rounded bg-rose-950/80 border border-rose-500/50 text-rose-200 font-semibold">
                                   Remembers {rel.betrayalMemory[0].terminationType.replace(/_/g, ' ')}
@@ -580,7 +587,7 @@ export const DiplomacyModal: React.FC<{
                             </div>
                           </div>
                         </button>
-                        <div className="flex items-center gap-3 font-mono-num text-[10px] text-slate-300">
+                        <div className="flex items-center gap-2.5 font-mono-num text-[10px] text-slate-300">
                           <span title="Trust in you">T:{Math.round(rel.trust)}</span>
                           <span title="Hostility toward you">H:{Math.round(rel.hostility)}</span>
                           <span title="Global Reputation">R:{Math.round(prof.reputation)}</span>
@@ -590,6 +597,18 @@ export const DiplomacyModal: React.FC<{
                             </span>
                           )}
                           <span className="capitalize text-slate-400">{rel.status}</span>
+                          {hasPeace && (
+                            <button
+                              onClick={() => {
+                                sim.withdrawPeaceWith(n.id);
+                                onAction();
+                              }}
+                              title="Withdraw peace immediately (-34 trust, -16 global reputation)"
+                              className="px-2 py-0.5 rounded bg-[#8B1E24] hover:bg-[#A62830] border border-amber-400/60 text-[10px] font-sans font-bold text-white cursor-pointer whitespace-nowrap"
+                            >
+                              Withdraw Peace
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -623,7 +642,7 @@ export const BreakAllianceModal: React.FC<{
   const [approach, setApproach] = useState<TerminationApproach>('formal');
   const player = sim.getPlayer();
   const target = sim.nations[targetId];
-  if (!target) return null;
+  if (!target || !target.alive) return null;
 
   const goldOffered = approach === 'compensated' ? 80_000 : undefined;
   const canAfford = approach !== 'compensated' || player.gold >= 80_000;
