@@ -1,0 +1,1496 @@
+# MASTER IMPLEMENTATION SPECIFICATION
+## BLITZ: ADVANCED GEOPOLITICAL DIPLOMACY AND MILITARY COOPERATION AI
+
+### PRIMARY OBJECTIVE
+
+Develop a comprehensive, autonomous, dynamic and strategically intelligent diplomatic system for every AI-controlled nation in Blitz.
+
+The purpose is to make every nation behave as an independent geopolitical actor with its own interests, ambitions, military calculations, diplomatic relationships, strategic priorities, fears, loyalties and willingness to cooperate or betray other nations.
+
+Nations must not behave as passive entities waiting for the player to initiate diplomacy. They must independently:
+
+- Approach other nations.
+- Offer alliances.
+- Accept or reject diplomatic proposals.
+- Request military assistance.
+- Send troops voluntarily.
+- Demand military contributions.
+- Refuse military requests.
+- Withdraw previously deployed troops.
+- Form coalitions.
+- Abandon alliances.
+- Change allegiances.
+- Negotiate peace.
+- Pressure other nations.
+- Exploit geopolitical opportunities.
+- React to changing military and territorial circumstances.
+- Occasionally make unexpected diplomatic decisions.
+
+The diplomatic environment must evolve naturally throughout the game.
+
+**IMPORTANT:** This is not simply a notification or relationship-value system. Every diplomatic action must have real consequences in the game state, including alliance relationships, troop movements, war participation, military deployments, territorial security and future AI decisions.
+
+---
+
+# PART I: NATIONAL PERSONALITY AND INDEPENDENT DECISION-MAKING
+
+## 1. Give every nation an independent diplomatic personality
+
+Every AI nation must have its own characteristics rather than sharing identical diplomatic behaviour.
+
+Create or integrate a national personality system containing the following attributes:
+
+### 1.1 Aggression
+Determines how willing a nation is to initiate military conflicts, threaten neighbours, demand assistance and use military pressure.
+
+Possible behaviours:
+- Highly aggressive nations may offer alliances to facilitate expansion.
+- They may demand troops from weaker allies.
+- They may abandon defensive agreements when these interfere with expansion.
+- They may attack former allies if strategic interests change.
+- They may be less interested in peaceful compromises.
+
+### 1.2 Ambition
+Determines how strongly a nation wants to expand its territory, increase influence and become a regional or global power.
+
+Possible behaviours:
+- Seek alliances with strategically useful nations.
+- Form coalitions against dominant competitors.
+- Exploit weak or isolated neighbours.
+- Reject agreements that restrict expansion.
+- Abandon partners who obstruct territorial ambitions.
+
+### 1.3 Loyalty
+Determines how strongly a nation honours existing diplomatic commitments.
+
+Possible behaviours:
+- High-loyalty nations assist allies more consistently.
+- They are less likely to abandon a losing ally.
+- They are less likely to betray existing agreements.
+- Low-loyalty nations may withdraw assistance when circumstances become unfavourable.
+
+### 1.4 Trust
+Measures confidence in another nation's reliability.
+
+Trust should be tracked separately for every bilateral relationship.
+
+For example, Nation A might trust Nation B while considering Nation C completely unreliable.
+
+Trust should increase through:
+- Honouring agreements.
+- Providing requested assistance.
+- Defending allies.
+- Respecting borders.
+- Maintaining peaceful relations.
+- Keeping diplomatic promises.
+
+Trust should decrease through:
+- Betrayal.
+- Refusing important assistance.
+- Breaking treaties.
+- Attacking friendly nations.
+- Repeatedly making demands without reciprocation.
+- Abandoning allies during emergencies.
+
+### 1.5 Opportunism
+Determines how willing a nation is to exploit changing geopolitical circumstances.
+
+Examples:
+- Joining the stronger side of a conflict.
+- Offering an alliance to a nation that is winning a war.
+- Abandoning a collapsing coalition.
+- Attacking an isolated enemy.
+- Switching allegiance when a better strategic opportunity appears.
+
+### 1.6 Fear and threat sensitivity
+Measures how threatened a nation feels by other countries.
+
+A nation may become more diplomatic when surrounded by powerful enemies.
+
+It may:
+- Seek protection.
+- Offer defensive alliances.
+- Request military assistance.
+- Join a coalition against a threatening power.
+- Avoid starting wars.
+- Abandon an ally whose aggressive actions expose it to danger.
+
+### 1.7 Military confidence
+Determines whether a nation considers its military capable of defending itself or winning an offensive conflict.
+
+High confidence may encourage:
+- Aggressive alliance proposals.
+- Demands for troop contributions.
+- Joint invasions.
+- Refusal of protection from stronger nations.
+
+Low confidence may encourage:
+- Defensive alliances.
+- Military assistance requests.
+- Peace negotiations.
+- Neutrality agreements.
+
+### 1.8 Risk tolerance
+Determines how willing a nation is to accept dangerous diplomatic or military commitments.
+
+### 1.9 War fatigue
+Represents the nation's willingness to continue participating in prolonged military conflicts.
+
+It should increase as wars continue and as military losses accumulate.
+
+High war fatigue should encourage:
+- Peace negotiations.
+- Troop withdrawals.
+- Refusal of new military commitments.
+- Alliance reconsideration.
+- Neutrality.
+
+### 1.10 Diplomatic influence
+Measures how much leverage a nation has over other countries.
+
+A powerful and influential nation may:
+- Demand troops.
+- Pressure smaller nations.
+- Invite countries into coalitions.
+- Negotiate from a position of strength.
+- Establish protectorate relationships.
+
+### 1.11 Independence preference
+Measures how strongly a nation wishes to preserve its freedom of action.
+
+Nations with high independence preferences should be reluctant to enter agreements that make them dependent on another country.
+
+### 1.12 Personality persistence
+
+Do not randomly regenerate national personalities during every decision.
+
+Personalities should remain relatively stable throughout a game, while individual relationship values and strategic priorities change with circumstances.
+
+---
+
+# PART II: BILATERAL RELATIONSHIPS
+
+## 2. Maintain separate relationships between every pair of nations
+
+Every nation must maintain a diplomatic relationship with every other relevant nation.
+
+The relationship should contain:
+
+- Diplomatic trust.
+- General friendliness.
+- Hostility.
+- Fear.
+- Respect.
+- Historical cooperation.
+- Historical conflicts.
+- Previous military assistance.
+- Previous refusals of assistance.
+- Treaty history.
+- Betrayal history.
+- Territorial disputes.
+- Current diplomatic status.
+- Recent diplomatic interactions.
+
+Do not reduce the entire relationship to one simple friendship number.
+
+A nation may respect another nation's military power but still distrust its intentions.
+
+Similarly, two nations may have friendly relations while disagreeing over territorial interests.
+
+### 2.1 Relationship evolution
+
+Relationships must evolve continuously.
+
+Examples:
+
+- Nation A sends reinforcements to Nation B. Their trust and diplomatic relations improve.
+- Nation B repeatedly refuses to assist Nation A. Their relationship deteriorates.
+- Nation C attacks Nation A's ally. Nation A becomes more hostile towards Nation C.
+- Nation D abandons Nation E during a critical war. Other nations may reconsider their trust in Nation D.
+- Two former enemies maintain peaceful relations for an extended period. Their hostility gradually decreases.
+- A nation honours a treaty despite suffering military losses. Its diplomatic reputation improves.
+
+### 2.2 Diplomatic memory
+
+The AI must remember important past events.
+
+A nation should not immediately forget that another nation betrayed it, attacked it or repeatedly refused to help it.
+
+Historical events must influence future decisions for an appropriate period.
+
+Do not allow relationships to reset simply because a new decision cycle begins.
+
+---
+
+# PART III: ALLIANCE FORMATION
+
+## 3. All situations in which a nation may independently offer an alliance
+
+Nations must be capable of initiating alliance proposals without the player asking them to do so.
+
+Evaluate the following scenarios.
+
+### 3.1 Common enemy
+
+Two nations are fighting the same opponent.
+
+The AI may recognise that cooperation would improve their military position and offer an alliance.
+
+### 3.2 Mutual external threat
+
+A powerful nation is expanding towards two neighbouring countries.
+
+Both threatened nations may independently decide to cooperate.
+
+### 3.3 Military weakness
+
+A nation with insufficient military strength may approach a stronger country for protection.
+
+### 3.4 Regional balance of power
+
+A nation notices that a neighbouring country is becoming too powerful.
+
+It may offer alliances to other countries to prevent one nation from dominating the region.
+
+### 3.5 Territorial ambitions
+
+A nation wants to conquer a particular opponent but lacks sufficient military strength.
+
+It approaches countries that could assist in the invasion.
+
+### 3.6 Diplomatic isolation
+
+A nation has few allies and fears becoming vulnerable.
+
+It begins approaching countries with which it has reasonable relations.
+
+### 3.7 Previous successful cooperation
+
+Two nations previously cooperated successfully in a war.
+
+One may propose converting their temporary cooperation into a formal alliance.
+
+### 3.8 Existing friendship
+
+Two nations have maintained peaceful relations and developed mutual trust.
+
+One may eventually offer a formal alliance.
+
+### 3.9 Protection against encirclement
+
+A nation notices that hostile countries surround its territory.
+
+It seeks an alliance to prevent isolation and invasion.
+
+### 3.10 Strategic geographical importance
+
+A nation wants an alliance with a country that controls important borders, routes or territories.
+
+### 3.11 Counter-alliance formation
+
+A rival coalition is becoming powerful.
+
+A nation approaches countries that could form a counter-coalition.
+
+### 3.12 Military dependence
+
+A nation has lost a substantial portion of its army.
+
+It seeks military protection from a stronger partner.
+
+### 3.13 Economic and resource interests
+
+Where the game contains resources or economic systems, nations may seek partnerships that improve their access to strategically important resources.
+
+### 3.14 Opportunistic alliance
+
+A nation approaches a country that appears likely to win a major conflict.
+
+It wants to establish relations with the emerging dominant power.
+
+### 3.15 Leadership ambition
+
+A powerful nation wants to establish a regional coalition under its influence.
+
+It offers alliances to smaller countries.
+
+### 3.16 Emergency alliance
+
+A nation is close to defeat and urgently seeks a powerful partner.
+
+### 3.17 Unprovoked diplomatic initiative
+
+Occasionally, a nation should offer an alliance even without a major immediate threat.
+
+This provides unpredictability and prevents all diplomatic activity from being perfectly predictable.
+
+### 3.18 Rivalry between existing alliances
+
+A nation sees its current alliance losing influence and seeks an additional partner or an alternative diplomatic arrangement.
+
+### 3.19 Defensive consolidation
+
+A nation has recently acquired new territory and wants to stabilise its borders through alliances.
+
+### 3.20 Diplomatic reconciliation
+
+Former enemies have gradually improved relations and one proposes a new alliance.
+
+---
+
+## 4. All situations in which a nation may accept an alliance
+
+An alliance offer must be evaluated rather than automatically accepted.
+
+Possible acceptance factors:
+
+1. The proposer has substantial military strength.
+2. Both countries face the same enemy.
+3. The agreement improves national security.
+4. The proposer controls strategically important territory.
+5. The receiving nation needs military protection.
+6. Diplomatic trust is sufficiently high.
+7. The proposer has honoured previous agreements.
+8. The agreement prevents possible encirclement.
+9. The receiving nation is militarily weakened.
+10. The proposer offers useful military support.
+11. The alliance creates a favourable regional balance of power.
+12. Existing allied nations support the agreement.
+13. The proposer has previously defended the receiving nation.
+14. The alliance creates opportunities for territorial expansion.
+15. The receiving nation is diplomatically isolated.
+16. The agreement offers a reasonable balance of obligations.
+17. The proposer has a common rival.
+18. The receiving nation wants to deter an approaching invasion.
+19. The alliance helps protect newly acquired territory.
+20. The receiving nation simply prefers cooperation with the proposer.
+
+Also allow occasional unexpected acceptance when the strategic benefit is not especially strong.
+
+## 5. All situations in which a nation may reject an alliance
+
+A nation must be capable of rejecting an offer even when the proposer is powerful.
+
+Possible rejection factors:
+
+1. The proposer is a historical rival.
+2. The proposer previously betrayed the receiving nation.
+3. The proposer previously invaded its territory.
+4. The proposer is allied with its primary enemy.
+5. The proposed agreement conflicts with an existing treaty.
+6. The alliance may drag it into unwanted wars.
+7. The proposer has a poor diplomatic reputation.
+8. The proposer has territorial ambitions against it.
+9. The proposer is considered an expansionist threat.
+10. The receiving nation does not want dependence on a stronger country.
+11. The agreement provides insufficient strategic benefit.
+12. The receiving nation is already involved in multiple wars.
+13. The nation prefers neutrality.
+14. It fears being used as a disposable military partner.
+15. It has insufficient military resources to fulfil alliance obligations.
+16. It has conflicting interests with other allies.
+17. It wants to preserve diplomatic flexibility.
+18. The proposer has repeatedly demanded assistance without reciprocating.
+19. The receiving nation is negotiating with another country.
+20. An unpredictable diplomatic decision causes rejection.
+
+A rejected proposal should influence the relationship appropriately. Rejection should not automatically create hostility.
+
+---
+
+# PART IV: EXISTING ALLIANCES AND CHANGING ALLEGIANCES
+
+## 6. Circumstances in which a nation maintains its alliance
+
+Nations should actively evaluate whether their current alliances remain beneficial.
+
+They may maintain an alliance because:
+
+- The ally consistently provides military assistance.
+- The ally honours its agreements.
+- Both countries share enemies.
+- The alliance provides protection.
+- Their military cooperation is successful.
+- They have strong diplomatic trust.
+- The alliance prevents a regional rival from dominating.
+- They have similar territorial interests.
+- Their economic or strategic cooperation remains valuable.
+- Leaving the alliance would create diplomatic isolation.
+- The ally has defended them during difficult circumstances.
+
+Do not make alliance maintenance entirely passive. Nations should periodically reassess their existing relationships.
+
+## 7. Circumstances in which a nation breaks an alliance
+
+A nation may decide to terminate an alliance when:
+
+### 7.1 Repeated refusal of assistance
+An ally repeatedly refuses reasonable military requests.
+
+### 7.2 Betrayal
+An ally violates a treaty or attacks a friendly country.
+
+### 7.3 Unwanted wars
+An ally repeatedly starts wars that create danger for its partners.
+
+### 7.4 Strategic incompatibility
+Their interests no longer align.
+
+### 7.5 Military collapse
+The ally becomes so weak that the relationship no longer provides the expected strategic benefit.
+
+This should be influenced by personality. Loyal nations may continue supporting weak allies.
+
+### 7.6 Conflicting alliances
+An ally forms a relationship with a nation that the country considers a serious threat.
+
+### 7.7 Territorial disputes
+The ally attempts to acquire territory that the nation considers strategically important.
+
+### 7.8 Abandonment
+An ally refuses to defend it during a major invasion.
+
+### 7.9 Excessive demands
+The ally constantly demands troops or resources without providing meaningful assistance.
+
+### 7.10 Military exploitation
+The ally repeatedly uses its partner's troops in dangerous operations without reciprocation.
+
+### 7.11 Domestic or leadership change
+If the game includes leadership or political events, changes in leadership may alter foreign policy.
+
+### 7.12 Opportunistic withdrawal
+A nation decides the alliance is no longer worth maintaining.
+
+### 7.13 Unpredictable withdrawal
+A small probability of unexpected alliance termination should exist, even without an obvious major trigger.
+
+However, do not make random betrayal frequent.
+
+## 8. Circumstances in which a nation changes allegiance
+
+Changing allegiance must be treated as a major diplomatic event, not a normal alliance cancellation.
+
+Possible scenarios:
+
+1. Abandons a losing coalition and joins a stronger opposing coalition.
+2. Switches sides after its previous ally betrays it.
+3. Joins the enemy of its former ally following a serious territorial dispute.
+4. Changes allegiance after receiving military protection.
+5. Switches sides in exchange for territorial concessions.
+6. Changes allegiance because its previous partner repeatedly refused assistance.
+7. Leaves a coalition to become neutral.
+8. Joins a rival coalition because its former alliance has become strategically dangerous.
+9. Secretly negotiates with an opposing alliance before publicly changing sides.
+10. Switches allegiance because its new partner offers greater security.
+11. Changes sides after its former alliance collapses.
+12. Joins the side that it believes will protect its territorial independence.
+13. Changes allegiance following an unexpected diplomatic development.
+
+### Allegiance-switching safeguards
+
+- Do not permit constant side switching.
+- Apply cooldowns after major allegiance changes.
+- Consider the nation's loyalty and diplomatic reputation.
+- Consider previous agreements and existing military commitments.
+- Record the event in diplomatic history.
+- Apply relationship consequences with former allies.
+- Other countries should react to the switch.
+- Some former allies may become hostile.
+- Others may offer the newly independent nation an alternative agreement.
+
+---
+
+# PART V: MILITARY ASSISTANCE AND TROOP REQUESTS
+
+## 9. Situations in which a nation requests military assistance
+
+Every nation should independently recognise when its military situation requires external help.
+
+### 9.1 Active invasion
+An enemy has invaded its territory and its available forces are insufficient.
+
+### 9.2 Threatened capital
+Its capital is in immediate danger.
+
+This should receive a high priority.
+
+### 9.3 Border concentration
+An enemy is concentrating forces near its border.
+
+It requests reinforcements before an invasion occurs.
+
+### 9.4 Numerical disadvantage
+The enemy has a significant military advantage.
+
+### 9.5 Multiple simultaneous wars
+Its army is divided across several fronts.
+
+### 9.6 Recent military defeat
+It has suffered substantial losses and needs assistance to stabilise its position.
+
+### 9.7 Strategic offensive
+It wants to initiate an invasion but requires allied forces.
+
+### 9.8 Protection of important territory
+It wants to defend a strategically important region or border.
+
+### 9.9 Defence of another ally
+It requests troops from its partners to help protect a fellow alliance member.
+
+### 9.10 Recovery of occupied territory
+It requests assistance to liberate territory captured by an enemy.
+
+### 9.11 Emergency military collapse
+Its remaining forces are insufficient to prevent imminent defeat.
+
+### 9.12 Threat from a powerful neighbour
+It fears a future invasion and requests a defensive military presence.
+
+### 9.13 Coalition obligations
+It requests contributions from alliance members for a major coalition operation.
+
+### 9.14 Unpredictable request
+Occasionally, a nation may request assistance despite not being in immediate danger because its leadership wants additional security.
+
+## 10. Situations in which a nation voluntarily sends troops
+
+Nations must not always wait for requests.
+
+They should independently recognise when an ally requires assistance.
+
+Possible scenarios:
+
+1. An ally is being invaded.
+2. An allied capital is threatened.
+3. An ally is heavily outnumbered.
+4. An ally has suffered a major defeat.
+5. A common enemy is approaching their shared border.
+6. A coalition member urgently needs reinforcements.
+7. A joint offensive is being prepared.
+8. An ally is close to losing an important region.
+9. A powerful rival is becoming too dominant.
+10. The nation wants to demonstrate loyalty.
+11. It wants to preserve a strategically important ally.
+12. It wants to establish military influence in another country.
+13. It wants to prevent a common enemy from expanding.
+14. It wants to prepare for a possible future conflict.
+15. It wants to protect a friendly nation's capital.
+16. It previously promised military assistance.
+17. It believes its ally's defeat would expose its own territory.
+18. It wants to improve diplomatic relations through cooperation.
+19. It wants to support an ally's territorial campaign.
+20. It voluntarily sends troops because of an unexpected diplomatic decision.
+
+## 11. Situations in which a nation requests specific military contributions
+
+Where the existing Blitz mechanics permit, requests should be more detailed than a generic request for help.
+
+Possible requests:
+
+- Send a small reinforcement force.
+- Send a substantial reinforcement force.
+- Send all available forces that can safely be spared.
+- Deploy troops to a specific border.
+- Defend a particular territory.
+- Defend the capital.
+- Participate in an offensive operation.
+- Reinforce an existing allied army.
+- Maintain a military presence for a limited period.
+- Assist in a coordinated attack.
+- Protect a strategic route or region.
+
+The receiving nation should decide how much assistance it can realistically provide.
+
+## 12. Situations in which a nation demands troops
+
+A demand is stronger than a request and must have different diplomatic consequences.
+
+Possible scenarios:
+
+### 12.1 Dominant ally
+A powerful country demands military contributions from a weaker partner.
+
+### 12.2 Alliance leadership
+An alliance leader demands that members fulfil their agreed military obligations.
+
+### 12.3 Existing military treaty
+A nation demands troops under a previously agreed military cooperation arrangement.
+
+### 12.4 Emergency obligation
+A country demands immediate assistance because it is under attack.
+
+### 12.5 Previous commitment
+An ally previously promised troops but failed to deploy them.
+
+### 12.6 Joint invasion
+A nation demands that its partner contribute to a planned offensive.
+
+### 12.7 Coalition mobilisation
+A dominant coalition member requests mandatory contributions for a major campaign.
+
+### 12.8 Strategic border defence
+A powerful nation demands that a smaller partner deploy troops near a shared border.
+
+### 12.9 Military dependency
+A dependent nation is expected to contribute troops to the defence of its protector.
+
+### 12.10 Diplomatic leverage
+A nation uses its influence to pressure a partner into sending reinforcements.
+
+### Consequences of refusing a demand
+
+Depending on the relationship and agreement:
+
+- Diplomatic trust decreases.
+- The demanding nation becomes dissatisfied.
+- Military cooperation is reconsidered.
+- The demanding nation may issue a warning.
+- The demanding nation may threaten to terminate the alliance.
+- The demanding nation may withdraw its own assistance.
+- A diplomatic dispute may emerge.
+- A loyal or independent nation may simply refuse without ending the alliance.
+
+Do not automatically punish every refusal. The legitimacy of the demand matters.
+
+---
+
+# PART VI: REFUSAL AND WITHDRAWAL OF MILITARY SUPPORT
+
+## 13. Situations in which a nation refuses to send troops
+
+A nation must be able to refuse assistance even when it is allied with the requesting country.
+
+Possible reasons:
+
+1. It is defending its own territory.
+2. Its capital is threatened.
+3. It is already fighting multiple wars.
+4. Its army is too weak.
+5. It cannot safely spare additional troops.
+6. It considers the conflict unnecessary.
+7. The requesting nation started an offensive war without consultation.
+8. The requested operation conflicts with its strategic priorities.
+9. It distrusts the requesting nation's leadership.
+10. It believes the operation will fail.
+11. It wants to preserve forces for a more important threat.
+12. It has existing military commitments elsewhere.
+13. It fears retaliation from another powerful country.
+14. It considers the requested deployment too dangerous.
+15. The requesting nation has previously refused to help it.
+16. The requesting nation repeatedly demands assistance.
+17. The requested deployment would expose its borders.
+18. It disagrees with the alliance's military strategy.
+19. It prefers neutrality in the conflict.
+20. It makes an unpredictable decision to refuse.
+
+## 14. Situations in which a nation withdraws deployed troops
+
+Once troops have been sent to an ally, their deployment must be continuously reassessed.
+
+Possible withdrawal scenarios:
+
+1. The immediate threat has disappeared.
+2. The defended territory is secure.
+3. The receiving nation has begun an offensive war.
+4. The sending nation is facing an invasion.
+5. Its own capital becomes threatened.
+6. Its deployed army suffers excessive losses.
+7. The military operation becomes strategically pointless.
+8. The war becomes too expensive.
+9. The receiving nation repeatedly ignores agreed military objectives.
+10. The receiving nation violates a deployment agreement.
+11. The alliance collapses.
+12. The sending nation changes allegiance.
+13. A more urgent military threat appears elsewhere.
+14. The receiving nation requests the troops' return.
+15. The military agreement expires.
+16. The sending nation wants to reduce its foreign commitments.
+17. The deployed forces are no longer needed.
+18. The sending nation loses confidence in the receiving nation's leadership.
+19. It wants to avoid being dragged into an escalating conflict.
+20. An unpredictable diplomatic decision causes a withdrawal.
+
+Troop withdrawal must produce actual troop movements or the appropriate game-state transition. Never simply delete deployed forces.
+
+---
+
+# PART VII: ADVANCED DIPLOMATIC AGREEMENTS
+
+## 15. Defensive alliance
+
+Two or more nations agree to assist each other if attacked.
+
+Requirements:
+- Define what constitutes an attack.
+- Determine which members are obligated to respond.
+- Distinguish defensive wars from offensive wars.
+- Permit justified refusals when a member cannot safely contribute.
+- Record whether members fulfil their obligations.
+
+## 16. Offensive alliance
+
+Members agree to coordinate military operations against selected enemies.
+
+Requirements:
+- Define the common target.
+- Coordinate attacks where supported by the existing game mechanics.
+- Allow members to reject operations that conflict with their interests.
+- Track contributions and participation.
+
+## 17. Non-aggression pact
+
+Two nations agree not to attack each other for a defined period.
+
+Possible outcomes:
+- Agreement honoured.
+- Agreement renewed.
+- Agreement terminated.
+- Agreement violated through an attack.
+- Agreement used as a temporary strategic opportunity.
+
+## 18. Neutrality agreement
+
+Two nations agree to remain neutral towards each other.
+
+This should not automatically make them military allies.
+
+## 19. Military access agreement
+
+A nation allows another country's armies to move through its territory.
+
+Possible scenarios:
+- An ally requests access to reach an enemy.
+- A coalition needs a military route.
+- A country grants access as part of an alliance agreement.
+- A country refuses access because it fears invasion.
+- A country revokes access after diplomatic relations deteriorate.
+
+## 20. Temporary military cooperation
+
+Two nations cooperate against a common enemy without entering a permanent alliance.
+
+The agreement may end when:
+- The common enemy is defeated.
+- The threat disappears.
+- One participant withdraws.
+- The operation becomes too costly.
+- Their interests diverge.
+
+## 21. Protectorate relationship
+
+A weaker nation accepts protection from a stronger country.
+
+Possible consequences:
+- The protector provides military assistance.
+- The protected country may be expected to contribute troops.
+- The protector gains diplomatic influence.
+- The protected country retains some independence.
+- The protected country may seek to end the arrangement.
+- The protector may abandon it if the relationship becomes too costly.
+
+## 22. Coalition formation
+
+Multiple countries cooperate against a common opponent.
+
+The system should support:
+- Coalition invitations.
+- Coalition acceptance and rejection.
+- Coalition leadership.
+- Military contribution expectations.
+- Coalition coordination.
+- Internal disagreements.
+- Member withdrawal.
+- Coalition fragmentation.
+- Coalition victory and dissolution.
+
+## 23. Alliance leadership disputes
+
+Members may disagree about leadership.
+
+Possible triggers:
+- One member becomes substantially stronger.
+- The current leader repeatedly loses wars.
+- Members disagree about military strategy.
+- The leader demands excessive contributions.
+- Another member becomes more influential.
+
+Possible outcomes:
+- Leadership changes.
+- Members remain loyal to the original leader.
+- A rival faction forms.
+- A member leaves the coalition.
+- Diplomatic negotiations resolve the dispute.
+
+---
+
+# PART VIII: DIPLOMATIC CONFLICTS AND POLITICAL PRESSURE
+
+## 24. Diplomatic warnings
+
+A nation may warn another country when:
+
+- It threatens an allied nation.
+- It concentrates troops near a sensitive border.
+- It violates a treaty.
+- It repeatedly refuses agreed assistance.
+- It attacks a protected nation.
+- It interferes with a strategic territory.
+- It begins an aggressive military campaign.
+
+A warning should communicate dissatisfaction without necessarily starting a war.
+
+## 25. Ultimatums
+
+A nation may issue a formal ultimatum.
+
+Possible demands:
+
+- Stop an invasion.
+- Withdraw troops from a border.
+- End an alliance with a hostile country.
+- Return recently captured territory.
+- Provide promised military assistance.
+- Accept a non-aggression agreement.
+- Stop attacking a protected ally.
+
+Possible responses:
+- Accept.
+- Reject.
+- Negotiate.
+- Delay.
+- Ignore.
+
+The issuing nation should consider the consequences before issuing an ultimatum.
+
+## 26. Diplomatic mediation
+
+Neutral nations may attempt to resolve conflicts.
+
+Possible situations:
+- Two neighbouring nations are fighting.
+- A war is destabilising an entire region.
+- Two former allies have become enemies.
+- A conflict threatens an important trading or strategic area.
+- An allied nation wants another country to negotiate peace.
+
+Mediation should have a chance of failure.
+
+## 27. Diplomatic reconciliation
+
+Former enemies may gradually restore relations.
+
+Possible triggers:
+- Long periods without conflict.
+- A common enemy emerges.
+- One nation provides humanitarian or military assistance where applicable.
+- A territorial dispute is resolved.
+- A mutually beneficial agreement is reached.
+- Both countries become threatened by a third power.
+
+Reconciliation should be gradual, not an instant reset of hostility.
+
+## 28. Diplomatic betrayal
+
+Betrayal may occur through:
+
+- Attacking an existing ally.
+- Abandoning a coalition during a critical conflict.
+- Violating a non-aggression pact.
+- Refusing an explicit military commitment.
+- Secretly negotiating with an enemy.
+- Switching sides after promising continued support.
+- Withdrawing troops at a critical moment.
+
+Betrayal should have substantial long-term consequences.
+
+Other nations should consider the betrayal when deciding whether to trust or cooperate with the offending country.
+
+---
+
+# PART IX: PEACE NEGOTIATIONS AND WAR EXIT DECISIONS
+
+## 29. Situations in which a nation seeks peace
+
+A nation may independently decide that continuing a war is no longer worthwhile.
+
+Triggers:
+
+1. It has lost substantial territory.
+2. Its capital is threatened.
+3. Its army has suffered heavy losses.
+4. Its military strength is declining.
+5. It is fighting multiple opponents.
+6. Its allies have abandoned it.
+7. Its war fatigue is high.
+8. It has achieved its main military objective.
+9. The cost of continuing the conflict exceeds its expected benefits.
+10. It wants to preserve its remaining territory.
+11. It wants to recover before another conflict.
+12. Its opponent has become overwhelmingly powerful.
+13. A mediator proposes a settlement.
+14. It receives an acceptable peace offer.
+15. It wants to end an unpopular war and concentrate on another threat.
+
+## 30. Situations in which a nation rejects peace
+
+- It believes victory is still achievable.
+- It has a substantial military advantage.
+- It has not achieved its territorial objectives.
+- The proposed settlement is unacceptable.
+- It wants to defeat the opponent completely.
+- It fears the opponent will attack again.
+- It has strong support from its allies.
+- It has recently gained territory.
+- Its national personality favours aggressive continuation.
+
+## 31. Peace settlement scenarios
+
+Where supported by the game mechanics, settlements may include:
+
+- Ceasefire.
+- Return of captured territory.
+- Territorial transfer.
+- Withdrawal of troops.
+- End of military cooperation.
+- Dissolution of hostile coalitions.
+- Non-aggression agreements.
+- Restoration of diplomatic relations.
+- Release from protectorate arrangements.
+
+Do not invent territory-transfer mechanics if the existing Blitz game does not support them. Implement only what the underlying game architecture can represent.
+
+---
+
+# PART X: UNEXPECTED DIPLOMATIC BEHAVIOUR AND RANDOMNESS
+
+## 32. Introduce controlled unpredictability
+
+Strategic evaluation should remain the main decision-making mechanism.
+
+However, nations must not behave with perfect predictability.
+
+Introduce a small configurable random component.
+
+Possible unexpected events:
+
+- A nation unexpectedly offers an alliance.
+- A nation rejects an otherwise beneficial offer.
+- An ally refuses a reasonable troop request.
+- A nation voluntarily sends reinforcements.
+- A nation withdraws military support.
+- A nation becomes neutral.
+- A nation changes allegiance.
+- A nation unexpectedly offers reconciliation.
+- A nation decides not to participate in a coalition operation.
+- A nation initiates diplomatic negotiations with a former enemy.
+
+### Suggested initial probability ranges
+
+Use these as configurable experimental starting values, not absolute rules.
+
+- Unexpected alliance offer: 3–8%.
+- Unexpected alliance rejection: 3–8%.
+- Unexpected voluntary military assistance: 3–8%.
+- Unexpected troop-request refusal: 3–8%.
+- Unexpected troop withdrawal: 1–4%.
+- Unexpected alliance termination: 1–3%.
+- Unexpected allegiance change: 0.5–2%.
+- Unexpected diplomatic reconciliation: 2–5%.
+
+### Important randomness rules
+
+1. Randomness must not override critical survival behaviour.
+2. A nation should not repeatedly betray its allies.
+3. A nation should not change allegiance every few minutes.
+4. A nation should not request troops continuously.
+5. Random events must respect existing treaties and game rules.
+6. Randomness must be configurable.
+7. Use reproducible random seeds for debugging.
+8. Maintain separate random events for each nation.
+9. Apply appropriate cooldowns.
+10. Randomness should create interesting developments, not meaningless chaos.
+
+---
+
+# PART XI: NATIONAL STRATEGIC REASSESSMENT
+
+## 33. Nations must continuously reconsider their geopolitical situation
+
+Do not evaluate diplomacy only when an event happens.
+
+Nations must periodically reconsider:
+
+- Whether their existing alliances remain beneficial.
+- Whether a neighbour is becoming too powerful.
+- Whether their military is sufficient.
+- Whether they need additional partners.
+- Whether they should reduce military commitments.
+- Whether a current enemy could become a future partner.
+- Whether they should seek peace.
+- Whether they should leave an existing coalition.
+- Whether they should support a struggling ally.
+- Whether they should exploit a rival's weakness.
+
+### Strategic reassessment examples
+
+**Example A: A powerful nation becomes a regional threat**
+
+Nation A notices that Nation B has expanded rapidly and now controls several neighbouring territories.
+
+Nation A may:
+- Increase its threat assessment of Nation B.
+- Approach nearby countries.
+- Offer defensive alliances.
+- Request military cooperation.
+- Reduce diplomatic trust in countries allied with B.
+- Prepare a defensive coalition.
+
+**Example B: An ally becomes weak**
+
+Nation A's ally has lost several territories.
+
+Nation A may:
+- Increase military assistance.
+- Request help from other coalition members.
+- Continue supporting the ally.
+- Reduce its military commitments.
+- Reconsider the alliance.
+- Abandon the ally if its personality is highly opportunistic.
+
+**Example C: A previous enemy becomes useful**
+
+Nation A previously fought Nation B, but both now face a powerful common enemy.
+
+Nation A may:
+- Gradually improve diplomatic relations.
+- Offer a temporary agreement.
+- Negotiate a non-aggression pact.
+- Offer military cooperation.
+- Eventually form an alliance.
+
+**Example D: A powerful ally becomes aggressive**
+
+Nation A is allied with Nation B, but B begins invading neighbouring countries.
+
+Nation A may:
+- Warn B.
+- Refuse offensive military assistance.
+- Demand that B stop expanding.
+- Reconsider its alliance.
+- Withdraw deployed troops.
+- Leave the alliance.
+- Join a counter-coalition.
+
+---
+
+# PART XII: MILITARY DEPLOYMENT LOGIC
+
+## 34. Make troop contributions realistic
+
+Do not allow an AI nation to send all its forces to an ally without evaluating its own security.
+
+Before sending troops, evaluate:
+
+- Current army size.
+- Military strength of nearby enemies.
+- Number of active wars.
+- Border security.
+- Capital security.
+- Existing military deployments.
+- Expected military losses.
+- Importance of the requested operation.
+- Diplomatic obligations.
+- National loyalty.
+- Military confidence.
+
+### 34.1 Contribution levels
+
+Where the game supports numerical troop transfers, allow:
+
+- Minimal contribution.
+- Limited contribution.
+- Moderate contribution.
+- Major contribution.
+- Emergency contribution.
+
+Calculate the actual contribution according to available military strength and national circumstances.
+
+### 34.2 Military deployment restrictions
+
+- Never send more troops than are available.
+- Avoid leaving the capital completely undefended.
+- Avoid leaving every border unprotected.
+- Prevent duplicated or overlapping troop transfers.
+- Do not repeatedly send and recall the same units.
+- Respect the existing combat and movement systems.
+- Track deployed forces and their origin.
+- Ensure deployed troops are returned or reassigned correctly.
+
+### 34.3 Joint military operations
+
+Allied nations should coordinate where supported.
+
+Examples:
+- Two nations attack the same opponent.
+- One nation attacks while another reinforces its border.
+- One ally defends the capital while another attacks an enemy position.
+- Coalition members contribute troops to a common offensive.
+- One nation withdraws after achieving its assigned objective.
+
+The AI should not require every country to participate in every operation.
+
+---
+
+# PART XIII: DIPLOMATIC EVENT SYSTEM AND NOTIFICATIONS
+
+## 35. Build a proper event system
+
+Every significant diplomatic decision must create a structured event.
+
+Possible event types:
+
+- Alliance offered.
+- Alliance accepted.
+- Alliance rejected.
+- Alliance renewed.
+- Alliance cancelled.
+- Alliance violated.
+- Allegiance changed.
+- Military assistance requested.
+- Military assistance offered.
+- Troop demand issued.
+- Troop request accepted.
+- Troop request refused.
+- Troops deployed.
+- Troops withdrawn.
+- Coalition formed.
+- Coalition member departed.
+- Diplomatic warning issued.
+- Ultimatum issued.
+- Peace proposed.
+- Peace accepted.
+- Peace rejected.
+- Diplomatic reconciliation achieved.
+
+### 35.1 Event requirements
+
+Every event must contain:
+
+- Unique event identifier.
+- Event type.
+- Initiating nation.
+- Receiving nation or nations.
+- Game timestamp.
+- Relevant diplomatic context.
+- Decision outcome.
+- Actual game-state effect.
+- Diplomatic relationship changes.
+- Military consequences where applicable.
+
+### 35.2 Event notifications
+
+Display concise, readable messages.
+
+Examples:
+
+"Nation A has offered a defensive alliance to Nation B."
+
+"Nation B has accepted Nation A's alliance proposal."
+
+"Nation C has refused to provide military assistance to its ally Nation D."
+
+"Nation E has demanded military reinforcements from Nation F."
+
+"Nation G has withdrawn its troops from Nation H due to increasing threats along its own borders."
+
+"Nation I has abandoned its coalition and declared neutrality."
+
+"Nation J and Nation K have formed a military coalition against Nation L."
+
+Messages must reflect actual events. Never display a notification unless the corresponding state change has succeeded.
+
+### 35.3 Diplomatic history
+
+Maintain a chronological history of major events.
+
+The AI must be able to access previous events when calculating future decisions.
+
+---
+
+# PART XIV: AI DECISION ENGINE
+
+## 36. Create a structured decision-making architecture
+
+Avoid implementing the entire diplomatic system as one enormous collection of unrelated conditions.
+
+Organise it into separate logical modules integrated with the existing Blitz architecture.
+
+Suggested responsibilities:
+
+1. National personality manager.
+2. Bilateral relationship manager.
+3. Alliance manager.
+4. Treaty manager.
+5. Diplomatic proposal evaluator.
+6. Military assistance evaluator.
+7. Troop deployment manager.
+8. Coalition manager.
+9. War and peace diplomacy manager.
+10. Diplomatic event manager.
+11. Strategic reassessment manager.
+12. Random event manager.
+
+Use the existing project architecture where suitable. Do not create duplicate systems merely to match these suggested names.
+
+## 37. Decision evaluation process
+
+For each nation:
+
+STEP 1: Evaluate its current military and territorial condition.
+
+STEP 2: Evaluate threats from neighbouring and rival nations.
+
+STEP 3: Evaluate existing alliances and treaty obligations.
+
+STEP 4: Review diplomatic history and bilateral relationships.
+
+STEP 5: Identify possible diplomatic actions.
+
+STEP 6: Calculate the strategic benefit and risk of each action.
+
+STEP 7: Apply national personality modifiers.
+
+STEP 8: Apply controlled randomness.
+
+STEP 9: Check for conflicting commitments and invalid actions.
+
+STEP 10: Select the highest-priority valid action.
+
+STEP 11: Execute the action through the actual game systems.
+
+STEP 12: Update relationships, history and diplomatic consequences.
+
+STEP 13: Generate a notification only after successful execution.
+
+## 38. Decision priorities
+
+Urgent national survival situations should receive higher priority than routine diplomatic activity.
+
+Suggested priority order:
+
+1. Immediate capital defence.
+2. Emergency military assistance.
+3. Imminent invasion.
+4. Critical border threats.
+5. Existing alliance obligations.
+6. Major coalition operations.
+7. Active war reassessment.
+8. Alliance formation and reconsideration.
+9. Routine diplomatic negotiations.
+10. Random diplomatic initiatives.
+
+Use sensible exceptions. For example, an urgent peace opportunity may sometimes take priority over a non-critical military request.
+
+## 39. Prevent unrealistic AI behaviour
+
+Implement safeguards against:
+
+- Endless alliance invitations.
+- Repeated requests for the same troops.
+- Constant allegiance switching.
+- Contradictory diplomatic decisions.
+- Simultaneous acceptance of incompatible agreements.
+- Sending more troops than available.
+- Leaving national borders undefended.
+- Endless diplomatic negotiations.
+- Repeatedly cancelling and recreating the same alliance.
+- Alliances with no meaningful consequences.
+- Random betrayal occurring too frequently.
+- Nations remaining permanently passive.
+- All nations behaving identically.
+
+Use cooldowns, event tracking, state validation and strategic decision thresholds.
+
+---
+
+# PART XV: DIPLOMATIC CONSEQUENCES AND WORLD REACTIONS
+
+## 40. Make other nations react to diplomatic developments
+
+A diplomatic event should not only affect the two nations directly involved.
+
+Other nations should sometimes react.
+
+Examples:
+
+- A country joins a powerful coalition. Its rivals become more concerned.
+- A nation abandons its ally. Other countries become less trusting of it.
+- Two major powers form an alliance. Smaller countries may seek protection.
+- A country betrays a former partner. Its diplomatic reputation deteriorates.
+- A nation repeatedly assists allies. Other countries may consider it a reliable partner.
+- A dominant nation demands troops from smaller allies. Some countries may become dissatisfied.
+- A former enemy joins a coalition. Its previous rivals may respond with new alliances.
+
+Reactions must be calculated rather than automatically triggered in every country.
+
+## 41. Maintain diplomatic reputation
+
+Where appropriate, calculate a broader diplomatic reputation for each nation based on:
+
+- Treaty compliance.
+- Alliance loyalty.
+- Military assistance.
+- Betrayals.
+- Repeated refusals.
+- Diplomatic reliability.
+- Respect for agreements.
+- History of aggressive behaviour.
+
+Reputation should influence whether other nations trust future proposals.
+
+Do not make reputation a universal relationship score. Bilateral relationships must still remain independent.
+
+---
+
+# PART XVI: TESTING AND VALIDATION
+
+## 42. Test individual diplomatic scenarios
+
+Create automated tests for:
+
+1. A weak nation requests protection from a powerful neighbour.
+2. Two nations form an alliance against a common enemy.
+3. A nation rejects an alliance because of historical hostility.
+4. An ally repeatedly refuses to provide assistance.
+5. A powerful country demands troops from a weaker ally.
+6. An ally refuses a demand because its own capital is threatened.
+7. A nation voluntarily sends troops to defend an ally.
+8. A nation withdraws troops when its own borders become threatened.
+9. A nation abandons a losing coalition.
+10. A nation switches allegiance after being betrayed.
+11. A coalition forms against a dominant regional power.
+12. A defensive alliance refuses to participate in an offensive war.
+13. A nation requests peace after suffering severe military losses.
+14. A former enemy reconciles with another country.
+15. A nation issues an ultimatum over a treaty violation.
+16. An alliance fractures because of conflicting interests.
+17. A nation changes allegiance through a controlled random event.
+18. A nation maintains an alliance despite its partner becoming weaker.
+19. A nation refuses an alliance despite strong military incentives.
+20. Multiple nations request and send troops without creating contradictory deployments.
+
+## 43. Test complete geopolitical situations
+
+Do not limit testing to isolated diplomatic actions.
+
+Run longer simulations containing:
+
+- Multiple competing alliances.
+- Several simultaneous wars.
+- Powerful and weak nations.
+- Nations with different personalities.
+- Changing military balances.
+- Territorial expansion.
+- Diplomatic betrayals.
+- Coalition formation and dissolution.
+- Military assistance and withdrawals.
+- Peace negotiations.
+- Unexpected diplomatic developments.
+
+Observe whether nations adapt to the changing situation.
+
+## 44. Evaluate the quality of the simulation
+
+The system should demonstrate:
+
+- Independent national decisions.
+- Meaningful diplomatic relationships.
+- Different behaviour between nations.
+- Realistic alliance formation.
+- Meaningful military cooperation.
+- Strategic troop contributions.
+- Consequences for betrayal.
+- Changing allegiances.
+- Natural diplomatic developments.
+- Controlled unpredictability.
+- Stable performance during long games.
+
+---
+
+# PART XVII: EXISTING CODEBASE PROTECTION AND IMPLEMENTATION INSTRUCTIONS
+
+## 45. Inspect before modifying
+
+Before writing code, inspect the existing Blitz implementation.
+
+Identify:
+
+- Nation data structures.
+- AI behaviour.
+- Alliance implementation.
+- War and combat systems.
+- Army and troop movement.
+- Territory ownership.
+- Game simulation timing.
+- Existing notifications.
+- Existing user interface.
+- Save/load behaviour.
+
+Understand how these systems communicate before changing anything.
+
+## 46. Integration rules
+
+- Preserve all existing Blitz features.
+- Do not remove existing mechanics.
+- Do not replace working systems unnecessarily.
+- Do not create duplicate nation or army data.
+- Do not break the existing simulation loop.
+- Do not change established game rules without a clear technical reason.
+- Maintain compatibility with existing save data where applicable.
+- Keep the existing visual identity and interaction patterns.
+- Make changes modular and maintainable.
+- Avoid unnecessary performance overhead.
+- Use the existing movement and combat implementation rather than simulating fake troop transfers separately.
+
+## 47. Implementation sequence
+
+Follow this sequence:
+
+PHASE 1: Inspect and document the current Blitz architecture.
+
+PHASE 2: Identify which diplomatic and military systems already exist.
+
+PHASE 3: Design the national personality and relationship model.
+
+PHASE 4: Implement alliance offers, acceptance, rejection and termination.
+
+PHASE 5: Implement military assistance requests, voluntary contributions and refusals.
+
+PHASE 6: Implement troop demands, deployment and withdrawal.
+
+PHASE 7: Implement coalitions, treaties and allegiance changes.
+
+PHASE 8: Implement diplomatic events, historical memory and reputation.
+
+PHASE 9: Implement controlled randomness and strategic reassessment.
+
+PHASE 10: Test individual scenarios and long-running simulations.
+
+PHASE 11: Fix inconsistencies, performance problems and unintended behaviour.
+
+PHASE 12: Integrate the final diplomacy interface and notifications.
+
+## FINAL INSTRUCTION
+
+The goal is not to create nations that simply react to the player. The goal is to create an interconnected geopolitical world in which every nation independently evaluates its interests and makes decisions.
+
+Some nations should be loyal, some opportunistic, some aggressive, some cautious, and some unpredictable.
+
+Nations should offer alliances when they see opportunities, accept them when they provide meaningful advantages, reject them when their interests conflict, request troops when threatened, voluntarily assist partners when strategically justified, refuse demands when cooperation would endanger their own survival, and sometimes change allegiances when the geopolitical situation changes.
+
+Every decision must be connected to the actual game simulation.
+
+The final result should make diplomacy feel like an ongoing struggle between independent nations rather than a collection of static alliances and scripted notifications.
+
+**Do not consider the task complete merely because the new code has been written. Verify that the diplomatic decisions actually occur during gameplay and that their consequences are visible in the simulation.**

@@ -1,0 +1,1139 @@
+# PROJECT: WORLD CONQUEST BLITZ
+## Build an Advanced Real-Time Geopolitical Conquest & Civilization Strategy Game
+
+### 1. PROJECT VISION
+
+Develop a complete, highly polished, browser-based real-time strategy game inspired by the core gameplay concept of Worldsimulator.fun Blitz, but significantly expanded in gameplay depth, graphics, artificial intelligence, military systems, world generation, diplomacy, economic simulation and multiplayer functionality.
+
+Reference game:
+https://worldsimulator.fun/
+
+The game should retain the fundamental appeal of Blitz:
+
+- Start as a small nation on a large world map.
+- Expand territory by capturing neutral land and rival territories.
+- Establish settlements and develop infrastructure.
+- Build and manage military forces.
+- Fight intelligent AI-controlled nations.
+- Defend borders and strategically attack opponents.
+- Capture important geographical locations.
+- Become the dominant global power.
+
+However, this project must evolve beyond a simple territory-capturing game.
+
+The objective is to create a sophisticated geopolitical strategy experience combining elements of real-time strategy, nation simulation, military management, territorial expansion and civilization development.
+
+**Important originality requirement:** Use the reference game only to understand its gameplay concept. Create original artwork, interface layouts, names, assets, maps, mechanics and implementation. Do not copy its source code, branding or proprietary assets.
+
+---
+
+# 2. CORE GAMEPLAY
+
+The game should revolve around an evolving world containing multiple independent nations.
+
+At the beginning of a match:
+
+1. Generate or load a world map.
+2. Populate it with AI-controlled nations.
+3. Allow the player to select a starting nation.
+4. Give each nation an initial territory, population, treasury and military.
+5. Begin the real-time simulation.
+6. Allow nations to expand, develop, negotiate, trade and wage wars.
+
+The primary objective should be configurable.
+
+Available victory conditions:
+
+- Territorial domination: Control 80% of the eligible land.
+- Total conquest: Eliminate all opposing nations.
+- Economic supremacy: Reach a specified economic score.
+- Military supremacy: Become the strongest military power.
+- Diplomatic victory: Establish a dominant alliance.
+- Survival: Remain the last independent nation.
+- Custom victory: Let players define their own objectives.
+
+Include match lengths of approximately 15, 30, 60 and 120 minutes, alongside unlimited sandbox mode.
+
+# 3. WORLD MAP AND GEOGRAPHY
+
+Create a sophisticated interactive world map.
+
+### Map types
+
+Include:
+
+- Realistic Earth map.
+- Procedurally generated continents.
+- Pangaea.
+- Archipelagos.
+- Multiple isolated continents.
+- Island chains.
+- Mountainous worlds.
+- Desert worlds.
+- Randomized custom maps.
+- User-created maps.
+
+### Map generation
+
+Implement procedural generation with:
+
+- Realistic coastlines.
+- Oceans and inland seas.
+- Mountains and mountain ranges.
+- Rivers and lakes.
+- Forests and grasslands.
+- Deserts and tundra.
+- Fertile agricultural regions.
+- Natural chokepoints.
+- Strategic mountain passes.
+- Island formations.
+
+Every generated map should have a unique seed.
+
+Players must be able to regenerate a world using the same seed and receive the same geography.
+
+### Map interaction
+
+Support:
+
+- Smooth zooming.
+- Drag-to-pan.
+- Mouse-wheel zoom.
+- Country selection.
+- Territory highlighting.
+- Border animations.
+- Strategic location markers.
+- Hover information.
+- Region selection.
+- Minimap navigation.
+- Optional grid and coordinate overlays.
+
+Make the world visually readable even when hundreds of territories are displayed.
+
+### Strategic landmarks
+
+Introduce geographically important locations:
+
+- Major ports.
+- Mountain passes.
+- Canals.
+- Bridges.
+- River crossings.
+- Industrial centres.
+- Oil fields.
+- Gold deposits.
+- Historical landmarks.
+- Major cities.
+
+Controlling strategic landmarks should provide tangible advantages.
+
+For example, controlling a canal could reduce naval travel time, while controlling a mountain pass could improve defensive capabilities.
+
+# 4. TERRITORY AND EXPANSION SYSTEM
+
+Territory expansion should be one of the central mechanics.
+
+Allow players to:
+
+- Capture neutral territory.
+- Expand into neighbouring regions.
+- Occupy enemy territory.
+- Annex conquered regions.
+- Establish new settlements.
+- Create defensive border zones.
+- Construct forts.
+- Establish military outposts.
+
+Territory should not be captured instantaneously without consequences.
+
+Introduce:
+
+- Occupation periods.
+- Resistance.
+- Supply requirements.
+- Border stability.
+- Local population loyalty.
+- Administrative costs.
+
+Newly captured territory should require investment and management.
+
+A nation that expands too aggressively should face logistical and administrative difficulties.
+
+# 5. ADVANCED MILITARY SYSTEM
+
+This is one of the most important upgrades.
+
+The military system should provide genuine strategic decisions rather than simply sending a percentage of an army into neighbouring land.
+
+### Army categories
+
+**Land forces**
+- Infantry.
+- Mechanized infantry.
+- Tanks.
+- Artillery.
+- Rocket artillery.
+- Special forces.
+- Anti-aircraft units.
+- Engineers.
+- Reconnaissance units.
+
+**Air forces**
+- Fighter aircraft.
+- Bombers.
+- Attack aircraft.
+- Transport aircraft.
+- Reconnaissance aircraft.
+- Helicopters.
+- Air defence systems.
+
+**Naval forces**
+- Destroyers.
+- Frigates.
+- Aircraft carriers.
+- Submarines.
+- Amphibious assault ships.
+- Transport vessels.
+
+All military categories should have distinct costs, strengths, weaknesses and strategic purposes.
+
+### Military management
+
+Introduce:
+
+- Army creation and organization.
+- Multiple military divisions.
+- Unit deployment.
+- Frontline management.
+- Defensive positions.
+- Offensive operations.
+- Strategic retreats.
+- Reinforcements.
+- Military recruitment.
+- Training.
+- Equipment upgrades.
+- Unit maintenance.
+
+Allow players to assign armies to specific regions and give them individual orders.
+
+### Combat simulation
+
+Combat outcomes should consider:
+
+- Number of soldiers.
+- Equipment quality.
+- Military technology.
+- Terrain.
+- Weather.
+- Morale.
+- Commander abilities.
+- Supply availability.
+- Defensive structures.
+- Air superiority.
+- Naval superiority.
+
+Do not make victory depend exclusively on army size.
+
+### Advanced warfare
+
+Include:
+
+- Sieges.
+- Encirclement.
+- Naval blockades.
+- Amphibious invasions.
+- Air strikes.
+- Paratrooper operations.
+- Artillery bombardment.
+- Guerrilla resistance.
+- Strategic bombing.
+- Defensive fortifications.
+
+Make military conflicts visually understandable on the map through moving unit markers, frontlines, battle indicators and territorial changes.
+
+# 6. ECONOMIC SIMULATION
+
+Every nation should have a functioning economy.
+
+### Resources
+
+Introduce:
+
+- Money.
+- Food.
+- Wood.
+- Stone.
+- Iron.
+- Coal.
+- Oil.
+- Natural gas.
+- Gold.
+- Uranium.
+- Electricity.
+- Industrial materials.
+
+Resources should be geographically distributed.
+
+For example:
+
+- Oil should be concentrated in particular regions.
+- Fertile land should support agriculture.
+- Mountains may contain mineral deposits.
+- Forests should provide timber.
+- Rivers should support agriculture and transportation.
+
+### Economic management
+
+Allow the player to control:
+
+- Tax rates.
+- Government expenditure.
+- Infrastructure investment.
+- Industrial development.
+- Military spending.
+- Research budgets.
+- Agricultural subsidies.
+- Trade policies.
+
+Introduce inflation, unemployment, shortages, economic growth and economic crises.
+
+Nations should be capable of experiencing recessions and recovering from them.
+
+### International trade
+
+Implement:
+
+- Import and export systems.
+- Trade agreements.
+- Resource contracts.
+- Trade routes.
+- Embargoes.
+- Economic sanctions.
+- Market prices.
+- Supply and demand.
+
+Disrupting an opponent's trade routes should have meaningful economic consequences.
+
+# 7. NATION DEVELOPMENT AND CONSTRUCTION
+
+Give each nation the ability to develop its territory.
+
+### Buildings
+
+Create an extensive construction system.
+
+**Economic infrastructure**
+- Farms.
+- Factories.
+- Mines.
+- Warehouses.
+- Markets.
+- Power plants.
+- Oil refineries.
+
+**Civilian infrastructure**
+- Houses.
+- Schools.
+- Hospitals.
+- Universities.
+- Administrative buildings.
+- Research centres.
+
+**Transportation**
+- Roads.
+- Highways.
+- Railways.
+- Bridges.
+- Airports.
+- Seaports.
+
+**Military**
+- Barracks.
+- Military bases.
+- Airfields.
+- Naval bases.
+- Fortifications.
+- Radar stations.
+- Missile installations.
+
+Buildings should have construction costs, operating costs, upgrade levels and measurable benefits.
+
+Introduce a technology-dependent building progression system.
+
+# 8. POPULATION AND SOCIETY
+
+Create a population simulation that makes nations feel alive.
+
+Every region should have a population with characteristics such as:
+
+- Population size.
+- Employment.
+- Education.
+- Happiness.
+- Health.
+- Wealth.
+- Political preferences.
+- Cultural identity.
+
+Introduce:
+
+- Population growth.
+- Birth and death rates.
+- Migration.
+- Urbanization.
+- Employment.
+- Housing demand.
+- Public services.
+- Education systems.
+- Healthcare.
+
+Citizens should respond to government policies and living conditions.
+
+Poor governance may cause:
+
+- Protests.
+- Unrest.
+- Strikes.
+- Separatist movements.
+- Rebellions.
+- Civil wars.
+
+A conquered region should not automatically become completely loyal.
+
+# 9. DIPLOMACY AND INTERNATIONAL RELATIONS
+
+Introduce a complete diplomatic interface.
+
+Players should be able to:
+
+- Establish diplomatic relations.
+- Sign non-aggression agreements.
+- Form alliances.
+- Request military assistance.
+- Declare war.
+- Negotiate peace.
+- Establish ceasefires.
+- Exchange territory.
+- Sign trade agreements.
+- Impose sanctions.
+- Create defensive coalitions.
+- Demand reparations.
+
+AI nations should independently evaluate their relationships.
+
+Diplomatic behaviour should consider:
+
+- Shared borders.
+- Military strength.
+- Economic interests.
+- Historical conflicts.
+- Ideology.
+- Previous agreements.
+- Territorial ambitions.
+
+Introduce a reputation system.
+
+Breaking treaties should damage diplomatic credibility.
+
+# 10. INTELLIGENT AI NATIONS
+
+AI behaviour must be significantly more sophisticated than simple random expansion.
+
+Each AI nation should have:
+
+- Strategic objectives.
+- Economic priorities.
+- Military planning.
+- Diplomatic preferences.
+- Expansion strategies.
+- Defensive behaviour.
+- Resource management.
+
+### AI personalities
+
+Create different AI personalities:
+
+1. Expansionist: aggressively seeks territory.
+2. Defensive: prioritizes border security.
+3. Diplomatic: prefers alliances and negotiations.
+4. Economic: prioritizes trade and development.
+5. Militaristic: invests heavily in armed forces.
+6. Opportunistic: attacks weakened opponents.
+7. Isolationist: avoids unnecessary international conflicts.
+8. Balanced: adapts its strategy to circumstances.
+
+### AI difficulty
+
+Include:
+
+- Easy.
+- Normal.
+- Hard.
+- Expert.
+- Adaptive.
+
+Higher difficulty should improve strategic decision-making rather than simply give AI unlimited resources.
+
+AI should recognize dangerous neighbours, exploit weaknesses, protect supply lines and respond to changing geopolitical conditions.
+
+# 11. ADVANCED TECHNOLOGY TREE
+
+Create a comprehensive technology research system.
+
+Technology categories:
+
+- Agriculture.
+- Construction.
+- Industrialization.
+- Transportation.
+- Energy.
+- Military.
+- Aviation.
+- Naval engineering.
+- Medicine.
+- Communications.
+- Computing.
+- Space technology.
+
+Technologies should unlock:
+
+- New buildings.
+- Better military equipment.
+- More efficient production.
+- Improved infrastructure.
+- Stronger defensive systems.
+- Advanced economic capabilities.
+
+Introduce a progression through historical eras:
+
+1. Ancient Era.
+2. Medieval Era.
+3. Industrial Era.
+4. Modern Era.
+5. Information Era.
+6. Futuristic Era.
+
+Allow sandbox players to enable accelerated technological progression.
+
+# 12. EVENTS AND DYNAMIC WORLD SYSTEM
+
+The world should continuously generate interesting events.
+
+Examples:
+
+- Economic recession.
+- Gold discoveries.
+- Oil discoveries.
+- Natural disasters.
+- Epidemics.
+- Famine.
+- Political revolutions.
+- Independence movements.
+- Military coups.
+- Technological breakthroughs.
+- Refugee crises.
+- Diplomatic incidents.
+- Resource shortages.
+- International conflicts.
+
+Create a dynamic world-event system.
+
+Events should affect nations differently depending on their geography, infrastructure, economy and preparedness.
+
+Introduce an interactive chronicle documenting major historical events.
+
+# 13. WEATHER AND ENVIRONMENT
+
+Implement a dynamic environmental system.
+
+Include:
+
+- Day and night cycles.
+- Rain.
+- Snow.
+- Storms.
+- Droughts.
+- Flooding.
+- Heatwaves.
+- Forest fires.
+- Seasonal changes.
+
+Environmental conditions should influence:
+
+- Agricultural output.
+- Population health.
+- Transportation.
+- Military operations.
+- Building damage.
+- Energy demand.
+
+Natural disasters should be visually impressive but computationally efficient.
+
+# 14. GAME MODES
+
+Create several distinct game modes.
+
+### A. Blitz Conquest
+
+Fast-paced real-time territorial warfare.
+
+- Short matches.
+- Rapid expansion.
+- Military management.
+- Competitive AI.
+- Multiple victory conditions.
+
+### B. Grand Strategy
+
+A longer geopolitical simulation.
+
+- Complex economies.
+- Diplomacy.
+- Military campaigns.
+- Population management.
+- Technological development.
+
+### C. Sandbox / God Mode
+
+Give players complete control over the world.
+
+Allow them to:
+
+- Create and delete nations.
+- Change borders.
+- Spawn armies.
+- Adjust populations.
+- Create resources.
+- Modify terrain.
+- Change weather.
+- Trigger natural disasters.
+- Start wars.
+- Establish alliances.
+- Control the simulation.
+
+### D. Survival Mode
+
+Start with a small, weak nation surrounded by powerful rivals.
+
+Survive, develop and expand.
+
+### E. Historical Scenarios
+
+Include predefined scenarios with different starting conditions.
+
+Examples:
+
+- Fragmented Europe.
+- Global Cold War.
+- Island Nations.
+- Resource Wars.
+- Ancient Empires.
+- Post-Apocalyptic World.
+
+### F. Multiplayer
+
+Support private rooms and competitive matches.
+
+Players should be able to:
+
+- Create a room.
+- Invite friends.
+- Select nations.
+- Set match rules.
+- Play simultaneously.
+- Form alliances.
+- Fight wars.
+- Watch replays.
+
+Aim for support for 2–8 players initially, with architecture that can support more later.
+
+Use authoritative server-side multiplayer simulation to prevent cheating and conflicting game states.
+
+# 15. USER INTERFACE AND VISUAL DESIGN
+
+The visual experience must feel like a professionally developed strategy game.
+
+Do not create a generic dashboard with a map placed in the middle.
+
+### Design direction
+
+Use a combination of:
+
+- Modern geopolitical strategy interfaces.
+- Detailed cartographic visualization.
+- Elegant dark-mode panels.
+- Subtle gradients.
+- Smooth animations.
+- Crisp typography.
+- High-quality icons.
+- Clear information hierarchy.
+
+The world map must remain the central visual element.
+
+### Main game screen
+
+Create:
+
+**Top information bar**
+- Current date.
+- Player nation.
+- Treasury.
+- Population.
+- Military strength.
+- Current income.
+- Resource indicators.
+
+**Left navigation panel**
+- Overview.
+- Economy.
+- Military.
+- Diplomacy.
+- Research.
+- Construction.
+- Population.
+- Intelligence.
+
+**Right information panel**
+- Selected country.
+- Territory statistics.
+- Military presence.
+- Available actions.
+- Regional resources.
+- Diplomatic relations.
+
+**Bottom interface**
+- Simulation timeline.
+- Event notifications.
+- Battle updates.
+- Speed controls.
+- Pause and resume.
+- Match objectives.
+
+### Interaction quality
+
+Every interface element must have a real function.
+
+Implement:
+
+- Smooth panel transitions.
+- Context-sensitive menus.
+- Tooltips.
+- Hover information.
+- Selection highlighting.
+- Confirmation dialogs.
+- Notifications.
+- Keyboard shortcuts.
+- Responsive controls.
+
+Avoid excessive interface clutter.
+
+# 16. VISUAL MAP QUALITY
+
+The map should be considerably more detailed and attractive than a basic grid of coloured squares.
+
+Implement:
+
+- Smooth national borders.
+- Subtle terrain shading.
+- Realistic coastlines.
+- Animated water.
+- Terrain textures.
+- Distinct biome appearances.
+- City markers.
+- Military movement animations.
+- Battle effects.
+- Territory capture animations.
+- Roads and transportation networks.
+
+Provide several map visualization modes:
+
+1. Political map.
+2. Terrain map.
+3. Population density.
+4. Economic activity.
+5. Resource distribution.
+6. Military strength.
+7. Diplomatic relations.
+8. War and conflict.
+9. Infrastructure.
+10. Happiness and stability.
+
+Allow the player to switch between them instantly.
+
+# 17. TIME CONTROL AND SIMULATION
+
+Provide simulation speeds:
+
+- Pause.
+- 1×.
+- 2×.
+- 4×.
+- 8×.
+- 16×.
+
+Add an optional time-jump feature for long simulations.
+
+The simulation must continue correctly regardless of rendering frame rate.
+
+Separate simulation updates from visual rendering.
+
+Use deterministic simulation where practical, with seeded randomness and reproducible scenarios.
+
+Allow players to save, reload and replay previous matches.
+
+# 18. PROGRESSION AND REPLAYABILITY
+
+Implement a player career system.
+
+Include:
+
+- Player level.
+- Experience.
+- Achievements.
+- Medals.
+- Match statistics.
+- Win/loss records.
+- Nation-specific records.
+- Unlockable cosmetic customization.
+- Daily challenges.
+- Weekly challenges.
+
+Create a statistics screen showing:
+
+- Territories captured.
+- Nations defeated.
+- Battles won.
+- Total population controlled.
+- Economic growth.
+- Military losses.
+- Match duration.
+- Highest territory percentage.
+
+Daily challenges should provide identical starting conditions for all participants.
+
+# 19. SOUND AND AUDIO
+
+Introduce a professional sound system.
+
+Include:
+
+- Background music.
+- Menu sound effects.
+- UI interaction sounds.
+- Battle ambience.
+- Military movement sounds.
+- Notification sounds.
+- Environmental ambience.
+
+Provide independent volume controls.
+
+Include a master mute button.
+
+Audio must not become repetitive or distracting.
+
+# 20. TECHNICAL ARCHITECTURE
+
+Build this as a browser-based game using a modern, maintainable architecture.
+
+First inspect the development environment and select the most appropriate technologies.
+
+Suggested stack:
+
+**Frontend**
+- TypeScript.
+- React.
+- Vite.
+- HTML5 Canvas or WebGL.
+- WebGL rendering through an appropriate library such as PixiJS or Three.js where beneficial.
+
+**Simulation**
+- A dedicated simulation engine independent of the UI.
+- Deterministic world generation.
+- Efficient spatial data structures.
+- Web Workers for computationally expensive operations.
+- Efficient pathfinding.
+- Event-driven updates.
+
+**Backend**
+- Node.js.
+- WebSocket-based real-time communication.
+- Authoritative multiplayer server.
+- Database for player accounts and persistent progression.
+
+**Storage**
+- IndexedDB for local worlds and saves.
+- Server-side storage for online accounts, multiplayer matches and rankings.
+
+These are suggested technologies, not mandatory choices. Choose the architecture that best meets performance and reliability requirements.
+
+### Performance requirements
+
+The game should:
+
+- Run smoothly on ordinary desktop computers.
+- Support large maps.
+- Handle hundreds or thousands of simulated agents where hardware permits.
+- Avoid unnecessary DOM updates.
+- Use efficient rendering and culling.
+- Avoid recalculating unchanged information.
+- Support adjustable graphical quality.
+- Offer low-performance mode.
+- Prevent memory leaks.
+- Preserve simulation accuracy when rendering slows down.
+
+Use adaptive simulation detail for distant or inactive regions.
+
+# 21. SAVE SYSTEM
+
+Implement a reliable save and recovery system.
+
+Players should be able to:
+
+- Save multiple worlds.
+- Rename saves.
+- Delete saves.
+- Duplicate worlds.
+- Export worlds.
+- Import worlds.
+- Restore previous saves.
+- Automatically save progress.
+
+Use versioned save files and migration logic so future game updates do not destroy existing saves.
+
+Never overwrite a valid save without confirmation or a recoverable backup.
+
+# 22. SETTINGS AND CUSTOMIZATION
+
+Include settings for:
+
+- Graphics quality.
+- Animation intensity.
+- Simulation speed.
+- Sound volume.
+- Music volume.
+- Language.
+- Map detail.
+- UI scale.
+- Notifications.
+- Performance mode.
+- AI difficulty.
+- Game rules.
+
+Add a custom game setup screen where players can configure:
+
+- Number of nations.
+- Map size.
+- Initial population.
+- Resource abundance.
+- AI aggression.
+- Starting military strength.
+- Technological era.
+- Economic difficulty.
+- Natural disasters.
+- Victory conditions.
+- Match duration.
+
+# 23. ADDITIONAL PREMIUM-QUALITY FEATURES
+
+These features should differentiate this game from ordinary browser strategy games.
+
+### Intelligence system
+
+Allow players to gather intelligence about rival nations.
+
+Include espionage missions, reconnaissance, military estimates and diplomatic intelligence.
+
+### Government system
+
+Let players choose government structures and policies.
+
+Government decisions should influence taxation, stability, economic performance, military recruitment and diplomatic relations.
+
+### Civil wars and separatism
+
+Large nations should risk internal fragmentation if political stability becomes too low.
+
+### Logistics and supply lines
+
+Armies should require supplies.
+
+Long-distance campaigns should become more difficult without roads, railways, ports or supply depots.
+
+### Fog of war
+
+Introduce configurable visibility.
+
+Players should not automatically know every detail about every opponent.
+
+### Dynamic borders
+
+Borders should evolve through conquest, treaties, independence and internal political developments.
+
+### Advanced spectator mode
+
+Allow users to watch AI nations fight without controlling any nation.
+
+Provide timeline navigation, event filtering and historical statistics.
+
+### Scenario editor
+
+Allow players to build custom scenarios, position nations, allocate resources and define starting conditions.
+
+# 24. GAMEPLAY BALANCING
+
+Avoid making any single strategy overwhelmingly powerful.
+
+For example:
+
+- Large armies should be expensive to maintain.
+- Economic expansion should require infrastructure.
+- Overexpansion should create instability.
+- Naval dominance should require investment.
+- Technology should take time.
+- Diplomacy should offer genuine alternatives to warfare.
+- Resource shortages should have consequences.
+- Defensive terrain should provide meaningful advantages.
+
+The player should have multiple viable paths to victory.
+
+# 25. DEVELOPMENT PROCESS
+
+Build the game systematically rather than attempting to implement every feature in one enormous, fragile development pass.
+
+Use the following stages.
+
+**PHASE 1: PLAYABLE FOUNDATION**
+
+Build:
+
+- Main menu.
+- World map.
+- Procedural map generation.
+- Nation creation.
+- Territory ownership.
+- Real-time simulation.
+- Basic AI.
+- Expansion and conquest.
+- Victory conditions.
+- Pause and speed controls.
+
+Deliver a fully playable Blitz-style game.
+
+**PHASE 2: STRATEGIC DEPTH**
+
+Implement:
+
+- Military units.
+- Combat.
+- Buildings.
+- Resource gathering.
+- Economy.
+- Population.
+- Technology.
+- Better AI.
+
+**PHASE 3: GEOPOLITICAL SYSTEMS**
+
+Implement:
+
+- Diplomacy.
+- Alliances.
+- Trade.
+- Government.
+- Political stability.
+- Advanced warfare.
+- Dynamic events.
+
+**PHASE 4: WORLD AND GAME MODES**
+
+Implement:
+
+- Real-world geography.
+- Historical scenarios.
+- Sandbox mode.
+- God powers.
+- Advanced map editor.
+- Multiple victory conditions.
+
+**PHASE 5: ONLINE FEATURES**
+
+Implement:
+
+- Accounts.
+- Multiplayer.
+- Private rooms.
+- Match synchronization.
+- Leaderboards.
+- Spectator mode.
+- Replay sharing.
+
+**PHASE 6: POLISH AND OPTIMIZATION**
+
+Implement:
+
+- Advanced animations.
+- Audio.
+- Visual effects.
+- UI refinement.
+- Performance optimization.
+- Save migration.
+- Bug fixing.
+- Cross-browser testing.
+
+Each phase must produce working functionality before the next phase begins.
+
+# 26. STRICT DEVELOPMENT REQUIREMENTS
+
+These requirements are mandatory.
+
+1. Do not deliver a static mockup or non-functional prototype disguised as a finished game.
+2. All visible buttons, menus, panels and controls must work.
+3. All major gameplay systems must interact with one another.
+4. Do not use fake statistics or randomly changing numbers to simulate gameplay.
+5. AI nations must make actual decisions based on their situation.
+6. Territory ownership must be consistent across the entire simulation.
+7. Combat outcomes must be calculated by the simulation engine.
+8. Resources must have real production, consumption and storage.
+9. Multiplayer must use actual synchronized game state.
+10. The save system must preserve the complete game state.
+11. Do not leave placeholder buttons or unfinished navigation.
+12. Do not break existing working functionality when introducing updates.
+13. Write modular, readable and documented code.
+14. Use appropriate error handling and input validation.
+15. Test every major gameplay system.
+
+If a requested feature is too expensive to implement immediately, create a functional simplified version and clearly identify its limitations rather than pretending it is complete.
+
+# 27. FINAL QUALITY STANDARD
+
+The finished product should feel like a combination of:
+
+- A fast and addictive territorial conquest game.
+- A deep geopolitical strategy simulator.
+- A nation-building experience.
+- A military command simulator.
+- A dynamic civilization sandbox.
+
+The game must be visually attractive, strategically challenging, highly replayable and technically reliable.
+
+The most important priorities are:
+
+1. Excellent and responsive world-map interaction.
+2. Addictive territorial expansion and conquest.
+3. Intelligent and competitive AI.
+4. Meaningful military strategy.
+5. A functioning economy and nation-development system.
+6. Smooth performance on ordinary computers.
+7. An intuitive, professional interface.
+8. Reliable saves and replayability.
+9. Genuine multiplayer functionality.
+
+**FINAL INSTRUCTION:**
+
+Start by analyzing the available development environment, then design the architecture and implement Phase 1.
+
+Do not spend the entire development process describing what you intend to build. Write the actual code, run the game, test the mechanics, identify problems and fix them.
+
+Prioritize a complete, playable and polished foundation over a huge collection of unfinished features.
+
+The ultimate goal is to create an original next-generation browser strategy game that retains the accessibility and addictive territorial gameplay of Blitz while offering substantially greater strategic depth and long-term replayability.

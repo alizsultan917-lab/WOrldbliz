@@ -1,0 +1,151 @@
+import type { BlitzCountryDef, LandmarkDef } from '../types/blitz';
+
+/**
+ * Curated real-world countries with authentic flag specs (drawn cleanly on Canvas)
+ * and approximate geographic coordinates for Whole World, Asia, and Europe theaters.
+ */
+export const BLITZ_COUNTRIES: BlitzCountryDef[] = [
+  // Majors & North America
+  { code: 'US', name: 'United States', color: '#3E84D4', lon: -98, lat: 39, region: 'americas', majorPower: true, flag: { type: 'canton', colors: ['#B22234', '#FFFFFF'], accent: '#3C3B6E' } },
+  { code: 'CA', name: 'Canada', color: '#D95454', lon: -102, lat: 56, region: 'americas', majorPower: true, flag: { type: 'vstripes', colors: ['#D80621', '#FFFFFF', '#D80621'] } },
+  { code: 'MX', name: 'Mexico', color: '#3C8E60', lon: -102, lat: 23, flag: { type: 'vstripes', colors: ['#006847', '#FFFFFF', '#CE1126'] } },
+  { code: 'GL', name: 'Greenland', color: '#589C84', lon: -42, lat: 71, flag: { type: 'hstripes', colors: ['#FFFFFF', '#D00C33'] } },
+  { code: 'CU', name: 'Cuba', color: '#4B82C7', lon: -79, lat: 22, flag: { type: 'hstripes', colors: ['#002A8F', '#FFFFFF', '#002A8F'] } },
+  { code: 'BR', name: 'Brazil', color: '#42A858', lon: -51, lat: -14, flag: { type: 'circle', colors: ['#009C3B', '#FFDF00'] } },
+  { code: 'AR', name: 'Argentina', color: '#64A5DC', lon: -64, lat: -35, flag: { type: 'hstripes', colors: ['#74ACDF', '#FFFFFF', '#74ACDF'] } },
+  { code: 'CO', name: 'Colombia', color: '#E0B43E', lon: -74, lat: 4, flag: { type: 'hstripes', colors: ['#FCD116', '#003893', '#CE1126'] } },
+  { code: 'PE', name: 'Peru', color: '#CC5C5C', lon: -76, lat: -10, flag: { type: 'vstripes', colors: ['#D91023', '#FFFFFF', '#D91023'] } },
+  { code: 'CL', name: 'Chile', color: '#4A72BA', lon: -71, lat: -30, flag: { type: 'hstripes', colors: ['#FFFFFF', '#D52B1E'] } },
+  { code: 'VE', name: 'Venezuela', color: '#C48A3B', lon: -66, lat: 7, flag: { type: 'hstripes', colors: ['#FCD116', '#00247D', '#CF142B'] } },
+  { code: 'BO', name: 'Bolivia', color: '#B59B40', lon: -64, lat: -17, flag: { type: 'hstripes', colors: ['#D52B1E', '#F9E300', '#007934'] } },
+
+  // Europe
+  { code: 'GB', name: 'United Kingdom', color: '#C24A56', lon: -2, lat: 54, inEurope: true, flag: { type: 'cross', colors: ['#012169', '#C8102E'] } },
+  { code: 'IE', name: 'Ireland', color: '#44A86E', lon: -8, lat: 53, inEurope: true, flag: { type: 'vstripes', colors: ['#169B62', '#FFFFFF', '#FF883E'] } },
+  { code: 'FR', name: 'France', color: '#3E6FC7', lon: 2, lat: 47, inEurope: true, flag: { type: 'vstripes', colors: ['#0055A4', '#FFFFFF', '#EF4135'] } },
+  { code: 'ES', name: 'Spain', color: '#DC9A3A', lon: -4, lat: 40, inEurope: true, flag: { type: 'hstripes', colors: ['#AA151B', '#F1BF00', '#AA151B'] } },
+  { code: 'PT', name: 'Portugal', color: '#3A8E5E', lon: -8, lat: 39.5, inEurope: true, flag: { type: 'vstripes', colors: ['#006600', '#FF0000'] } },
+  { code: 'DE', name: 'Germany', color: '#788492', lon: 10, lat: 51, inEurope: true, flag: { type: 'hstripes', colors: ['#111111', '#DD0000', '#FFCE00'] } },
+  { code: 'IT', name: 'Italy', color: '#4CA870', lon: 12.5, lat: 42.5, inEurope: true, flag: { type: 'vstripes', colors: ['#009246', '#FFFFFF', '#CE2B37'] } },
+  { code: 'PL', name: 'Poland', color: '#D46272', lon: 19, lat: 52, inEurope: true, flag: { type: 'hstripes', colors: ['#FFFFFF', '#DC143C'] } },
+  { code: 'UA', name: 'Ukraine', color: '#4E92D4', lon: 31, lat: 49, inEurope: true, flag: { type: 'hstripes', colors: ['#005BBB', '#FFD500'] } },
+  { code: 'BY', name: 'Belarus', color: '#589C6E', lon: 28, lat: 53.5, inEurope: true, flag: { type: 'hstripes', colors: ['#C8313E', '#4AA657'] } },
+  { code: 'SE', name: 'Sweden', color: '#4482C7', lon: 16, lat: 62, inEurope: true, flag: { type: 'cross', colors: ['#006AA7', '#FECC00'] } },
+  { code: 'NO', name: 'Norway', color: '#B04E58', lon: 10, lat: 62, inEurope: true, flag: { type: 'cross', colors: ['#BA0C2F', '#00205B'] } },
+  { code: 'FI', name: 'Finland', color: '#6E94C4', lon: 26, lat: 64, inEurope: true, flag: { type: 'cross', colors: ['#FFFFFF', '#003580'] } },
+  { code: 'RO', name: 'Romania', color: '#CFA646', lon: 25, lat: 46, inEurope: true, flag: { type: 'vstripes', colors: ['#002B7F', '#FCD116', '#CE1126'] } },
+  { code: 'GR', name: 'Greece', color: '#4A8BD4', lon: 22, lat: 39, inEurope: true, flag: { type: 'hstripes', colors: ['#0D5EAF', '#FFFFFF', '#0D5EAF'] } },
+  { code: 'NL', name: 'Netherlands', color: '#E08238', lon: 5.5, lat: 52.3, inEurope: true, flag: { type: 'hstripes', colors: ['#AE1C28', '#FFFFFF', '#21468B'] } },
+  { code: 'BE', name: 'Belgium', color: '#C4A240', lon: 4.5, lat: 50.8, inEurope: true, flag: { type: 'vstripes', colors: ['#111111', '#FAE042', '#ED2939'] } },
+  { code: 'CH', name: 'Switzerland', color: '#C94444', lon: 8, lat: 46.8, inEurope: true, flag: { type: 'cross', colors: ['#D52B1E', '#FFFFFF'] } },
+  { code: 'AT', name: 'Austria', color: '#C75860', lon: 14, lat: 47.5, inEurope: true, flag: { type: 'hstripes', colors: ['#ED2939', '#FFFFFF', '#ED2939'] } },
+  { code: 'CZ', name: 'Czechia', color: '#587DC4', lon: 15, lat: 49.8, inEurope: true, flag: { type: 'hstripes', colors: ['#FFFFFF', '#D7141A'] } },
+  { code: 'HU', name: 'Hungary', color: '#529A64', lon: 19.5, lat: 47, inEurope: true, flag: { type: 'hstripes', colors: ['#CD2A3E', '#FFFFFF', '#436F4D'] } },
+  { code: 'BG', name: 'Bulgaria', color: '#60A072', lon: 25.5, lat: 42.7, inEurope: true, flag: { type: 'hstripes', colors: ['#FFFFFF', '#00966E', '#D62612'] } },
+  { code: 'RS', name: 'Serbia', color: '#9E5C68', lon: 21, lat: 44, inEurope: true, flag: { type: 'hstripes', colors: ['#C6363C', '#0C4076', '#FFFFFF'] } },
+  { code: 'DK', name: 'Denmark', color: '#C9525C', lon: 9.5, lat: 56, inEurope: true, flag: { type: 'cross', colors: ['#C60C30', '#FFFFFF'] } },
+  { code: 'IS', name: 'Iceland', color: '#60A0C7', lon: -19, lat: 65, inEurope: true, flag: { type: 'cross', colors: ['#02529C', '#DC1E35'] } },
+
+  // Eurasia & Asia
+  { code: 'RU', name: 'Russia', color: '#5E8E72', lon: 88, lat: 60, inAsia: true, inEurope: true, region: 'asia', majorPower: true, flag: { type: 'hstripes', colors: ['#FFFFFF', '#0039A6', '#D52B1E'] } },
+  { code: 'TR', name: 'Turkey', color: '#D45454', lon: 35, lat: 39, inAsia: true, inEurope: true, region: 'asia', flag: { type: 'circle', colors: ['#E30A17', '#FFFFFF'] } },
+  { code: 'CN', name: 'China', color: '#9C58B8', lon: 104, lat: 35, inAsia: true, region: 'asia', majorPower: true, flag: { type: 'circle', colors: ['#DE2910', '#FFDE00'] } },
+  { code: 'IN', name: 'India', color: '#DE8C40', lon: 79, lat: 21, inAsia: true, region: 'asia', flag: { type: 'hstripes', colors: ['#FF9933', '#FFFFFF', '#138808'] } },
+  { code: 'PK', name: 'Pakistan', color: '#3F965E', lon: 69, lat: 30, inAsia: true, region: 'asia', flag: { type: 'vstripes', colors: ['#FFFFFF', '#01411C'] } },
+  { code: 'JP', name: 'Japan', color: '#D46484', lon: 138, lat: 36, inAsia: true, region: 'asia', majorPower: true, flag: { type: 'circle', colors: ['#FFFFFF', '#BC002D'] } },
+  { code: 'KR', name: 'South Korea', color: '#4E80CC', lon: 127.8, lat: 36.2, inAsia: true, flag: { type: 'circle', colors: ['#FFFFFF', '#CD2E3A'] } },
+  { code: 'KP', name: 'North Korea', color: '#9A424E', lon: 127, lat: 40, inAsia: true, flag: { type: 'hstripes', colors: ['#024FA2', '#ED1C27', '#024FA2'] } },
+  { code: 'IR', name: 'Iran', color: '#5FA686', lon: 54, lat: 32, inAsia: true, flag: { type: 'hstripes', colors: ['#239F40', '#FFFFFF', '#DA0000'] } },
+  { code: 'IQ', name: 'Iraq', color: '#9C7E48', lon: 44, lat: 33, inAsia: true, flag: { type: 'hstripes', colors: ['#CE1126', '#FFFFFF', '#111111'] } },
+  { code: 'SA', name: 'Saudi Arabia', color: '#3E9A62', lon: 45, lat: 24, inAsia: true, flag: { type: 'circle', colors: ['#165D31', '#FFFFFF'] } },
+  { code: 'OM', name: 'Oman', color: '#B06054', lon: 57, lat: 21, inAsia: true, flag: { type: 'hstripes', colors: ['#FFFFFF', '#DB161B', '#008000'] } },
+  { code: 'YE', name: 'Yemen', color: '#A86452', lon: 47, lat: 15, inAsia: true, flag: { type: 'hstripes', colors: ['#CE1126', '#FFFFFF', '#111111'] } },
+  { code: 'KZ', name: 'Kazakhstan', color: '#4DAAC4', lon: 67, lat: 48, inAsia: true, flag: { type: 'circle', colors: ['#00AFCA', '#FEC50C'] } },
+  { code: 'UZ', name: 'Uzbekistan', color: '#409AA8', lon: 64, lat: 41.5, inAsia: true, flag: { type: 'hstripes', colors: ['#1EB53A', '#FFFFFF', '#0099B5'] } },
+  { code: 'KG', name: 'Kyrgyzstan', color: '#C45E4A', lon: 74, lat: 41.5, inAsia: true, flag: { type: 'circle', colors: ['#E8112D', '#FFEF00'] } },
+  { code: 'TM', name: 'Turkmenistan', color: '#52A06C', lon: 59, lat: 39, inAsia: true, flag: { type: 'circle', colors: ['#00843D', '#D22630'] } },
+  { code: 'AF', name: 'Afghanistan', color: '#9C7258', lon: 66, lat: 34, inAsia: true, flag: { type: 'vstripes', colors: ['#111111', '#BF0000', '#009900'] } },
+  { code: 'MN', name: 'Mongolia', color: '#4E78B5', lon: 103, lat: 46.5, inAsia: true, flag: { type: 'vstripes', colors: ['#C4272F', '#015197', '#C4272F'] } },
+  { code: 'TH', name: 'Thailand', color: '#7D64B5', lon: 101, lat: 15, inAsia: true, flag: { type: 'hstripes', colors: ['#A51931', '#2D2A4A', '#A51931'] } },
+  { code: 'MM', name: 'Myanmar', color: '#C29442', lon: 96, lat: 21, inAsia: true, flag: { type: 'hstripes', colors: ['#FECB00', '#34B233', '#EA2839'] } },
+  { code: 'VN', name: 'Vietnam', color: '#C94E4E', lon: 108, lat: 16, inAsia: true, flag: { type: 'circle', colors: ['#DA251D', '#FFFF00'] } },
+  { code: 'LA', name: 'Laos', color: '#8A587E', lon: 103, lat: 18.5, inAsia: true, flag: { type: 'hstripes', colors: ['#CE1126', '#002868', '#CE1126'] } },
+  { code: 'ID', name: 'Indonesia', color: '#C9604E', lon: 114, lat: -2, inAsia: true, region: 'asia', flag: { type: 'hstripes', colors: ['#CE1126', '#FFFFFF'] } },
+  { code: 'SG', name: 'Singapore', color: '#D84A5E', lon: 103.8, lat: 1.35, inAsia: true, region: 'asia', flag: { type: 'hstripes', colors: ['#EF3340', '#FFFFFF'] } },
+  { code: 'KH', name: 'Cambodia', color: '#4B6FB8', lon: 105, lat: 12.6, inAsia: true, region: 'asia', flag: { type: 'hstripes', colors: ['#032EA1', '#E00025', '#032EA1'] } },
+  { code: 'PH', name: 'Philippines', color: '#4C7EC4', lon: 122, lat: 12.5, inAsia: true, region: 'asia', flag: { type: 'hstripes', colors: ['#0038A8', '#CE1126'] } },
+  { code: 'MY', name: 'Malaysia', color: '#3E76A8', lon: 102, lat: 4, inAsia: true, region: 'asia', flag: { type: 'hstripes', colors: ['#CC0001', '#FFFFFF', '#010066'] } },
+  { code: 'BD', name: 'Bangladesh', color: '#40946A', lon: 90, lat: 24, inAsia: true, region: 'asia', flag: { type: 'circle', colors: ['#006A4E', '#F42A41'] } },
+  { code: 'LK', name: 'Sri Lanka', color: '#BA7246', lon: 80.7, lat: 7.8, inAsia: true, region: 'asia', flag: { type: 'vstripes', colors: ['#FFBE29', '#8D153A'] } },
+  { code: 'TW', name: 'Taiwan', color: '#5298C4', lon: 121, lat: 23.7, inAsia: true, region: 'asia', flag: { type: 'canton', colors: ['#FE0000', '#FE0000'], accent: '#000095' } },
+
+  // Africa
+  { code: 'EG', name: 'Egypt', color: '#D4A848', lon: 30, lat: 27, inAsia: true, inEurope: true, flag: { type: 'hstripes', colors: ['#CE1126', '#FFFFFF', '#111111'] } },
+  { code: 'DZ', name: 'Algeria', color: '#449C6E', lon: 3, lat: 28, inEurope: true, flag: { type: 'vstripes', colors: ['#006233', '#FFFFFF'] } },
+  { code: 'MA', name: 'Morocco', color: '#B55050', lon: -7, lat: 32, inEurope: true, flag: { type: 'circle', colors: ['#C1272D', '#006233'] } },
+  { code: 'LY', name: 'Libya', color: '#789C6E', lon: 17, lat: 27, inEurope: true, flag: { type: 'hstripes', colors: ['#E70013', '#111111', '#239E46'] } },
+  { code: 'SD', name: 'Sudan', color: '#B58858', lon: 30, lat: 15, flag: { type: 'hstripes', colors: ['#D21034', '#FFFFFF', '#111111'] } },
+  { code: 'ET', name: 'Ethiopia', color: '#96AA4A', lon: 39, lat: 9, flag: { type: 'hstripes', colors: ['#078930', '#FCDD09', '#DA121A'] } },
+  { code: 'KE', name: 'Kenya', color: '#985252', lon: 38, lat: 0.5, flag: { type: 'hstripes', colors: ['#111111', '#BB0000', '#006600'] } },
+  { code: 'NG', name: 'Nigeria', color: '#3C9E60', lon: 8, lat: 9.5, flag: { type: 'vstripes', colors: ['#008751', '#FFFFFF', '#008751'] } },
+  { code: 'ZA', name: 'South Africa', color: '#449472', lon: 25, lat: -29, flag: { type: 'hstripes', colors: ['#E03C31', '#007749', '#001489'] } },
+  { code: 'CD', name: 'DR Congo', color: '#4A88C4', lon: 23, lat: -3, flag: { type: 'circle', colors: ['#007FFF', '#F7D618'] } },
+  { code: 'TD', name: 'Chad', color: '#A88C54', lon: 18, lat: 15, flag: { type: 'vstripes', colors: ['#002664', '#FECB00', '#C60C30'] } },
+  { code: 'NE', name: 'Niger', color: '#CC8446', lon: 9, lat: 17, flag: { type: 'hstripes', colors: ['#E05206', '#FFFFFF', '#0DB02B'] } },
+  { code: 'ML', name: 'Mali', color: '#BD9C4A', lon: -3, lat: 17, flag: { type: 'vstripes', colors: ['#14B53A', '#FCD116', '#CE1126'] } },
+  { code: 'TZ', name: 'Tanzania', color: '#4CA08C', lon: 35, lat: -6.5, flag: { type: 'hstripes', colors: ['#1EB53A', '#111111', '#00A3DD'] } },
+  { code: 'AO', name: 'Angola', color: '#AA5050', lon: 17, lat: -12, flag: { type: 'hstripes', colors: ['#CC092F', '#111111'] } },
+  { code: 'ZM', name: 'Zambia', color: '#509060', lon: 28, lat: -14, flag: { type: 'circle', colors: ['#198A00', '#EF7D00'] } },
+  { code: 'ZW', name: 'Zimbabwe', color: '#A88F48', lon: 30, lat: -19, flag: { type: 'hstripes', colors: ['#319208', '#FFD200', '#DE2010'] } },
+  { code: 'SO', name: 'Somalia', color: '#5296C4', lon: 46, lat: 6, flag: { type: 'circle', colors: ['#4189DD', '#FFFFFF'] } },
+  { code: 'BW', name: 'Botswana', color: '#5FA8CE', lon: 24, lat: -22, flag: { type: 'hstripes', colors: ['#6DA9D2', '#111111', '#6DA9D2'] } },
+  { code: 'MG', name: 'Madagascar', color: '#C2725C', lon: 47, lat: -19, flag: { type: 'vstripes', colors: ['#FFFFFF', '#FC3D32'] } },
+
+  // Oceania
+  { code: 'AU', name: 'Australia', color: '#3F9E84', lon: 134, lat: -25, inAsia: true, region: 'oceania', majorPower: true, flag: { type: 'canton', colors: ['#00008B', '#00008B'], accent: '#FFFFFF' } },
+  { code: 'NZ', name: 'New Zealand', color: '#4E8CA8', lon: 172, lat: -41, inAsia: true, region: 'oceania', flag: { type: 'canton', colors: ['#00247D', '#00247D'], accent: '#CC142B' } },
+  { code: 'PG', name: 'Papua New Guinea', color: '#C46838', lon: 144, lat: -6, inAsia: true, region: 'oceania', flag: { type: 'hstripes', colors: ['#CE1126', '#111111', '#FCD116'] } },
+];
+
+export const LANDMARKS: LandmarkDef[] = [
+  { id: 'pilbara', name: 'Pilbara mines', lon: 118.5, lat: -22.5, goldPerSec: 3000, kind: 'mines' },
+  { id: 'uluru', name: 'Uluru', lon: 131.0, lat: -25.3, goldPerSec: 3000, kind: 'wonder' },
+  { id: 'gulf_oil', name: 'Gulf oil fields', lon: 49.0, lat: 26.5, goldPerSec: 3000, kind: 'oil' },
+  { id: 'siberian_gas', name: 'Siberian gas fields', lon: 74.0, lat: 64.5, goldPerSec: 3000, kind: 'oil' },
+  { id: 'texas_oil', name: 'Texas oil fields', lon: -101.0, lat: 31.8, goldPerSec: 3000, kind: 'oil' },
+  { id: 'orinoco', name: 'Orinoco oil belt', lon: -64.0, lat: 8.5, goldPerSec: 3000, kind: 'oil' },
+  { id: 'niger_delta', name: 'Niger Delta', lon: 6.2, lat: 5.0, goldPerSec: 3000, kind: 'oil' },
+  { id: 'alberta', name: 'Alberta oil sands', lon: -112.0, lat: 56.5, goldPerSec: 3000, kind: 'oil' },
+  { id: 'witwatersrand', name: 'Witwatersrand gold', lon: 28.0, lat: -26.2, goldPerSec: 3000, kind: 'gold' },
+  { id: 'carajas', name: 'Carajas mines', lon: -50.2, lat: -6.0, goldPerSec: 3000, kind: 'mines' },
+  { id: 'katanga', name: 'Katanga mines', lon: 27.5, lat: -11.0, goldPerSec: 3000, kind: 'mines' },
+  { id: 'suez', name: 'Suez Canal', lon: 32.5, lat: 30.2, goldPerSec: 7000, kind: 'canal', trafficWeight: 3.1, isChokepoint: true },
+  { id: 'pyramids', name: 'Great Pyramids', lon: 31.1, lat: 29.8, goldPerSec: 3000, kind: 'wonder' },
+  { id: 'panama', name: 'Panama Canal', lon: -79.8, lat: 9.0, goldPerSec: 7200, kind: 'canal', trafficWeight: 3.2, isChokepoint: true },
+  { id: 'hormuz', name: 'Strait of Hormuz', lon: 56.3, lat: 26.5, goldPerSec: 6800, kind: 'canal', trafficWeight: 3.0, isChokepoint: true },
+  { id: 'bosphorus', name: 'Bosphorus Strait', lon: 29.0, lat: 41.1, goldPerSec: 5400, kind: 'canal', trafficWeight: 2.4, isChokepoint: true },
+  { id: 'ruhr', name: 'Ruhr Valley', lon: 7.4, lat: 51.4, goldPerSec: 3200, kind: 'mines' },
+  { id: 'gibraltar', name: 'Gibraltar Strait', lon: -5.4, lat: 36.1, goldPerSec: 5600, kind: 'canal', trafficWeight: 2.5, isChokepoint: true },
+  { id: 'malacca', name: 'Malacca Strait', lon: 102.0, lat: 2.8, goldPerSec: 6800, kind: 'canal', trafficWeight: 3.0, isChokepoint: true },
+  { id: 'dover', name: 'English Channel', lon: 1.5, lat: 51.0, goldPerSec: 5200, kind: 'canal', trafficWeight: 2.3, isChokepoint: true },
+  { id: 'cape_hope', name: 'Cape of Good Hope', lon: 18.5, lat: -34.3, goldPerSec: 4600, kind: 'canal', trafficWeight: 2.0, isChokepoint: true },
+  { id: 'baikonur', name: 'Baikonur Cosmodrome', lon: 63.3, lat: 45.9, goldPerSec: 3000, kind: 'space' },
+  { id: 'angkor', name: 'Angkor Wat', lon: 103.9, lat: 13.4, goldPerSec: 3000, kind: 'wonder' },
+  { id: 'cape_canaveral', name: 'Cape Canaveral', lon: -80.6, lat: 28.4, goldPerSec: 3000, kind: 'space' },
+];
+
+export const TRIBE_NAMES = [
+  'Gahana', 'Sardor', 'Palak', 'Kanada', 'Batur', 'Ordos', 'Kora', 'Varyn',
+  'Tarik', 'Noma', 'Dara', 'Kelin', 'Mura', 'Solen', 'Riva', 'Tabor',
+  'Hala', 'Zorik', 'Luma', 'Pera', 'Yara', 'Kova', 'Bena', 'Sura',
+  'Nera', 'Kala', 'Mero', 'Vela', 'Oma', 'Tula', 'Rana', 'Jura',
+];
+
+export function hexToRgb(hex: string): [number, number, number] {
+  const c = hex.replace('#', '');
+  return [
+    parseInt(c.slice(0, 2), 16) || 90,
+    parseInt(c.slice(2, 4), 16) || 140,
+    parseInt(c.slice(4, 6), 16) || 190,
+  ];
+}

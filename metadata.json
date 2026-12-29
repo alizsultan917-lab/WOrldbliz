@@ -1,0 +1,6 @@
+{
+  "name": "World Conquest Blitz",
+  "description": "Real-time geopolitical conquest and civilization strategy game across real-world Earth, Asia, Europe, and procedural maps with three historical ages, deep military systems, diplomacy, and configurable AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

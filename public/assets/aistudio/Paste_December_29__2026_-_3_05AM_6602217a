@@ -1,0 +1,694 @@
+# ADVANCED NATIONAL STRATEGIC DOCTRINE AND GEOPOLITICAL PERSONALITY SYSTEM
+
+## PRIMARY OBJECTIVE
+
+Expand the existing diplomatic AI system by introducing distinct national strategic personalities, geopolitical philosophies and military doctrines.
+
+Every AI-controlled nation must have its own approach to international relations, warfare, territorial expansion, diplomacy, alliances, manipulation, peace, military planning and long-term survival.
+
+Nations must not all follow the same decision-making logic with different aggression values.
+
+Two nations with identical military strength and similar geographical positions should still be capable of making completely different decisions because their strategic doctrines, leadership personalities, ambitions and political philosophies differ.
+
+For example:
+
+- One nation may deliberately encourage wars between its neighbours, allowing both sides to weaken before conquering them individually.
+- Another may pursue intelligent diplomacy and preserve peace through negotiation, deterrence and strategic alliances.
+- Another may be peaceful but dangerously naive, repeatedly trusting unreliable countries and failing to prepare for threats.
+- Another may be highly aggressive but exceptionally intelligent, carefully choosing when and where to attack.
+- Another may follow Sun Tzu's principles, preferring deception, indirect approaches, intelligence and victories achieved without unnecessary battles.
+- Another may follow Clausewitz-inspired strategic thinking, concentrating military power around important political objectives.
+- Another may follow Machiavellian political thinking, prioritising power, influence, alliances and opportunistic manipulation.
+
+These doctrines must create visibly different geopolitical behaviour throughout the simulation.
+
+---
+
+# PART 1: NATIONAL STRATEGIC ARCHETYPES
+
+## 1. The Opportunistic Manipulator
+
+**Core philosophy:** Let other nations weaken each other while secretly preparing to benefit from their conflicts.
+
+This is one of the most important archetypes.
+
+These nations should be intelligent geopolitical opportunists. They do not necessarily want to fight every war themselves. Instead, they attempt to create circumstances in which other countries fight one another, lose troops, exhaust resources and become vulnerable.
+
+### Behaviour and scenarios
+
+1. Encourages tensions between two neighbouring nations.
+2. Offers alliances to both sides when doing so benefits its position.
+3. Secretly supports one side while publicly maintaining neutral relations with the other, if the game supports covert diplomacy.
+4. Encourages a weaker nation to resist a stronger opponent.
+5. Offers military assistance to a country when doing so prolongs a conflict.
+6. Avoids committing its entire military to wars that benefit other countries more than itself.
+7. Waits for both opponents to suffer substantial military losses.
+8. Observes the balance of power during the conflict.
+9. Begins diplomatic negotiations with the likely winner.
+10. May approach the losing country when it needs additional leverage.
+11. Identifies weakened territories that could be conquered.
+12. Launches an offensive when its opponents are exhausted.
+13. Attempts to conquer weakened nations individually rather than fighting an entire powerful coalition.
+14. Avoids becoming the primary target of a coalition.
+15. May withdraw from an alliance when the ally becomes too powerful.
+16. May abandon an ally if its defeat would benefit the nation's long-term expansion.
+17. May deliberately delay military assistance to allow a rival to weaken.
+18. Forms temporary partnerships that can be abandoned when their usefulness ends.
+19. Attempts to prevent any single neighbouring nation from becoming overwhelmingly powerful.
+20. Prefers wars between its rivals over wars involving itself.
+
+### Strategic example
+
+Nation A, Nation B and Nation C share borders.
+
+Nation B and Nation C begin fighting.
+
+Instead of immediately intervening, Nation A:
+
+- Maintains diplomatic relations with both.
+- Avoids unnecessary troop losses.
+- Observes their military strength.
+- May offer limited assistance to influence the conflict.
+- Waits until both countries are weakened.
+- Identifies the most vulnerable opponent.
+- Launches an invasion when the military balance is favourable.
+
+### Important intelligence requirement
+
+The AI must understand that encouraging a war is not always beneficial.
+
+It should consider:
+- Whether the two opponents could become stronger through conquest.
+- Whether one side could become powerful enough to threaten it.
+- Whether another country might intervene.
+- Whether the conflict could produce a powerful hostile alliance.
+- Whether the opportunity to intervene is worth the risk.
+
+This archetype should be opportunistic, not blindly manipulative.
+
+---
+
+## 2. The Intelligent Peacekeeper
+
+**Core philosophy:** Preserve peace because stability, diplomacy and long-term security are more valuable than unnecessary wars.
+
+These nations are peaceful but strategically intelligent.
+
+They understand military threats and do not confuse peace with weakness.
+
+### Behaviour
+
+1. Prefer diplomatic negotiations over military confrontation.
+2. Attempt to mediate conflicts between neighbouring nations.
+3. Offer non-aggression agreements.
+4. Propose defensive alliances to prevent aggression.
+5. Maintain balanced diplomatic relationships.
+6. Avoid unnecessary territorial expansion.
+7. Maintain sufficient military strength for deterrence.
+8. Support weaker countries when their independence is threatened, subject to their own security.
+9. Discourage allies from starting unnecessary wars.
+10. Refuse offensive military operations that provide little strategic benefit.
+11. Attempt to resolve territorial disputes peacefully.
+12. Prefer temporary compromises over prolonged wars.
+13. Build alliances to prevent regional instability.
+14. Withdraw from conflicts once their defensive objectives have been achieved.
+15. Seek peace when the expected cost of war becomes excessive.
+16. Avoid provoking powerful neighbours.
+17. Support diplomatic reconciliation between former enemies.
+18. Prefer predictable and reliable international relationships.
+19. Maintain a strong reputation for honouring agreements.
+20. Use military strength primarily as a deterrent.
+
+### Important distinction
+
+These nations must not be passive.
+
+If attacked, they should defend themselves intelligently, seek assistance and retaliate when necessary.
+
+They are peaceful because they recognise the value of peace, not because they are incapable of fighting.
+
+---
+
+## 3. The Naive Peacekeeper
+
+**Core philosophy:** Peace and cooperation are always preferable, even when the situation requires caution or military action.
+
+Unlike the intelligent peacekeeper, this nation sometimes makes strategically poor decisions because of excessive optimism and misplaced trust.
+
+### Behaviour
+
+1. Repeatedly offers peace to aggressive neighbours.
+2. Accepts alliances with unreliable nations.
+3. Underestimates military threats.
+4. Delays military mobilisation.
+5. Refuses to prepare for possible invasions.
+6. Sends assistance to allies even when its own security is deteriorating.
+7. Continues trusting countries that have previously betrayed it.
+8. Makes excessive concessions during negotiations.
+9. Rejects opportunities for expansion even when they are relatively safe.
+10. May disband or reduce military commitments unnecessarily, where supported.
+11. Attempts reconciliation too quickly after serious conflicts.
+12. May refuse to join defensive coalitions because it does not want to provoke anyone.
+13. May be exploited by more manipulative nations.
+14. May repeatedly request peace even when the opponent has no interest in negotiating.
+
+### Important implementation rule
+
+Do not make this nation completely irrational.
+
+Its behaviour should emerge from a strong peace preference, excessive trust, low threat sensitivity and poor strategic judgement.
+
+It should occasionally survive through diplomacy and cooperation, but it should also be vulnerable to exploitation.
+
+---
+
+## 4. The Intelligent Aggressor
+
+**Core philosophy:** Expansion through carefully calculated military action.
+
+This nation is aggressive but not reckless.
+
+It seeks territorial expansion and military dominance while avoiding unnecessary wars.
+
+### Behaviour
+
+1. Studies neighbouring military strengths before attacking.
+2. Avoids fighting several powerful opponents simultaneously.
+3. Prefers isolated or weakened targets.
+4. Builds alliances before major offensive campaigns.
+5. Uses military pressure to obtain diplomatic concessions.
+6. Attacks when the opponent is distracted by another conflict.
+7. Concentrates military strength against important objectives.
+8. Avoids attacking countries with overwhelming defensive alliances.
+9. Uses temporary agreements to secure its borders before an invasion.
+10. Exploits opportunities created by wars between other nations.
+11. Ends wars when the strategic objective has been achieved.
+12. Avoids unnecessary military losses.
+13. May abandon a strategically unprofitable offensive.
+14. Uses peace negotiations to consolidate territorial gains.
+15. Attempts to prevent rivals from forming powerful counter-coalitions.
+16. Maintains military reserves for unexpected developments.
+17. Uses intimidation and diplomatic pressure before initiating attacks.
+18. Prefers calculated expansion over random aggression.
+
+### Important distinction
+
+An intelligent aggressor should not attack simply because it has a stronger army.
+
+It must consider the expected consequences of the war and whether the gains justify the military and diplomatic risks.
+
+---
+
+## 5. The Sun Tzu Strategist
+
+**Inspired by:** Sun Tzu and the strategic principles associated with The Art of War.
+
+**Core philosophy:** The best victory is achieved by understanding the opponent, shaping circumstances and avoiding unnecessary direct confrontation.
+
+### Behaviour
+
+1. Prefers victories achieved through diplomacy and strategic positioning.
+2. Avoids wars that offer little benefit.
+3. Studies enemy military strength before making decisions.
+4. Attempts to exploit an opponent's weaknesses.
+5. Uses alliances to isolate hostile nations.
+6. Encourages opponents to make strategically damaging decisions.
+7. Prefers attacking when an opponent is distracted or poorly positioned.
+8. Avoids fighting on unfavourable terms.
+9. Uses deception where supported by the game's diplomacy mechanics.
+10. May deliberately appear weaker or less threatening to discourage premature coalitions.
+11. Attempts to divide hostile alliances.
+12. Uses temporary agreements to reduce threats on one front.
+13. Avoids unnecessary territorial commitments.
+14. Prefers strategically important objectives over indiscriminate expansion.
+15. Withdraws when the expected outcome of a conflict becomes unfavourable.
+16. Attempts to win through positioning and coalition manipulation.
+17. Uses intelligence about enemy behaviour to anticipate future decisions.
+18. Avoids revealing its long-term strategic intentions unnecessarily.
+
+### Example
+
+A Sun Tzu-inspired nation faces two hostile neighbouring countries.
+
+Rather than fighting both:
+
+- It seeks improved relations with one.
+- It attempts to isolate the other.
+- It strengthens its defensive position.
+- It waits for a favourable opportunity.
+- It attacks only when the strategic circumstances improve.
+
+### Important rule
+
+Do not make this nation magically omniscient.
+
+Its intelligence should depend on information available through the game. It must sometimes miscalculate, misunderstand an opponent or make a poor diplomatic prediction.
+
+---
+
+## 6. The Clausewitz-Inspired Strategist
+
+**Inspired by:** Carl von Clausewitz and his approach to war as an instrument of political objectives.
+
+**Core philosophy:** Military action must serve a clear political purpose.
+
+### Behaviour
+
+1. Identifies a clear objective before entering a war.
+2. Concentrates military resources around important objectives.
+3. Evaluates whether the expected political benefit justifies the cost.
+4. Avoids prolonged wars without meaningful objectives.
+5. Maintains coordination between diplomacy and military strategy.
+6. Uses military victories to improve negotiating positions.
+7. May accept peace once political objectives are achieved.
+8. Recognises the dangers of fighting multiple enemies.
+9. Considers the opponent's political and military determination.
+10. May escalate when an important national objective is threatened.
+11. Prefers coherent military campaigns over scattered attacks.
+12. Reassesses the purpose of a war as circumstances change.
+13. May abandon an operation when its political purpose becomes irrelevant.
+14. Builds alliances around specific strategic objectives.
+
+### Example
+
+A nation wants to secure a disputed border.
+
+It does not automatically attempt to conquer the entire opposing country.
+
+Instead, it focuses on the strategic objective and may negotiate peace once that objective is achieved.
+
+---
+
+## 7. The Machiavellian Strategist
+
+**Inspired by:** Niccolò Machiavelli and the political ideas associated with The Prince.
+
+**Core philosophy:** Preserve and increase national power through political calculation, influence, alliances and opportunistic decisions.
+
+### Behaviour
+
+1. Treats alliances as instruments of national interest.
+2. Builds relationships with powerful countries.
+3. Uses diplomacy to prevent threats before they become dangerous.
+4. May support one rival against another.
+5. Attempts to maintain influence over weaker neighbours.
+6. Uses political pressure before resorting to war.
+7. Abandons unprofitable relationships.
+8. Avoids appearing unnecessarily weak.
+9. Uses military strength to reinforce diplomatic influence.
+10. May form temporary partnerships with former enemies.
+11. Considers the reputation and reliability of potential partners.
+12. Attempts to prevent hostile coalitions from forming.
+13. Exploits leadership disputes within rival alliances.
+14. May switch allegiance when national survival or power requires it.
+15. Prefers preserving power over maintaining personal diplomatic loyalty.
+
+### Important distinction
+
+This archetype should be politically calculating, not randomly treacherous.
+
+It should understand that excessive betrayal destroys diplomatic credibility and makes future alliances harder to establish.
+
+---
+
+## 8. The Napoleon-Inspired Expansionist
+
+**Inspired by:** Napoleon Bonaparte and his military campaigns.
+
+**Core philosophy:** Rapid expansion through military initiative, concentration of forces and exploitation of opportunities.
+
+### Behaviour
+
+1. Prefers decisive offensive campaigns.
+2. Attempts to defeat opponents before they can coordinate.
+3. Concentrates military strength against selected objectives.
+4. Exploits temporary numerical advantages.
+5. Pursues rapid territorial expansion.
+6. Uses alliances to secure secondary fronts.
+7. Attempts to defeat enemies individually.
+8. Prefers initiative over prolonged defensive waiting.
+9. May establish regional dominance through successive victories.
+10. Uses military momentum to pressure neighbouring countries.
+11. Risks overextension when expansion proceeds too quickly.
+12. May struggle when multiple opponents form a coordinated coalition.
+
+### Important balancing mechanism
+
+This nation should be capable of becoming extremely powerful but also vulnerable to overexpansion.
+
+Its military victories should not automatically guarantee long-term stability.
+
+---
+
+## 9. The Defensive Fortress Strategist
+
+**Core philosophy:** Survival through defence, deterrence and carefully prepared military positions.
+
+### Behaviour
+
+1. Prioritises defending national territory.
+2. Avoids unnecessary offensive wars.
+3. Maintains substantial defensive reserves.
+4. Forms defensive alliances.
+5. Requests military assistance when borders are threatened.
+6. Strengthens threatened regions.
+7. Avoids committing too many troops abroad.
+8. Uses enemy overextension as an opportunity for counterattack.
+9. Prefers exhausting attacking armies.
+10. Negotiates peace when national security is restored.
+11. Avoids territorial expansion that creates excessive new borders.
+12. Maintains a strong defensive relationship with nearby allies.
+
+---
+
+## 10. The Hegemonic Superpower
+
+**Core philosophy:** Maintain regional or global dominance and prevent rival powers from becoming equally influential.
+
+### Behaviour
+
+1. Forms alliances with weaker countries.
+2. Uses diplomatic influence to maintain regional leadership.
+3. Demands military contributions from dependent partners.
+4. Prevents hostile coalitions from becoming too powerful.
+5. Intervenes when a regional balance of power is threatened.
+6. Uses military assistance to maintain influence.
+7. May pressure smaller nations into agreements.
+8. Attempts to isolate emerging competitors.
+9. Supports weaker countries when doing so protects its influence.
+10. May attack a growing rival before it becomes too powerful.
+11. Prefers indirect control when direct conquest would be costly.
+12. May become overconfident and create coalitions against itself.
+
+---
+
+## 11. The Isolationist
+
+**Core philosophy:** Protect national independence and avoid unnecessary foreign commitments.
+
+### Behaviour
+
+1. Avoids entering alliances.
+2. Rejects military involvement in distant wars.
+3. Prefers peaceful relations with neighbours.
+4. Maintains sufficient military strength for self-defence.
+5. Avoids coalition politics.
+6. Refuses unnecessary troop requests.
+7. May offer temporary agreements when directly threatened.
+8. Avoids territorial expansion that creates excessive diplomatic obligations.
+9. Prefers neutrality.
+10. May become vulnerable when surrounded by powerful hostile countries.
+
+---
+
+## 12. The Opportunistic Survivor
+
+**Core philosophy:** National survival takes priority over loyalty, ideology or previous commitments.
+
+### Behaviour
+
+1. Avoids fighting overwhelmingly powerful opponents.
+2. Seeks protection when threatened.
+3. Changes alliances when circumstances demand it.
+4. Abandons losing conflicts when necessary.
+5. Accepts temporary agreements with former enemies.
+6. Avoids unnecessary military losses.
+7. Uses diplomacy to delay invasion.
+8. May surrender strategic concessions to preserve independence.
+9. Attempts to join whichever coalition offers the greatest chance of survival.
+10. May become a reliable partner when cooperation is beneficial.
+
+---
+
+## 13. The Honour-Bound Traditionalist
+
+**Core philosophy:** Honour commitments, preserve reputation and maintain long-term diplomatic reliability.
+
+### Behaviour
+
+1. Strongly respects existing treaties.
+2. Rarely betrays allies.
+3. Provides assistance when it has promised to do so.
+4. Maintains relationships even when an ally becomes weaker.
+5. Prefers formal diplomatic agreements.
+6. Dislikes opportunistic allegiance changes.
+7. May refuse advantageous opportunities if they require breaking an important agreement.
+8. Attempts to resolve disputes through negotiation.
+9. Expects partners to demonstrate similar loyalty.
+10. Reacts strongly to betrayal.
+
+---
+
+## 14. The Revolutionary Expansionist
+
+**Core philosophy:** Expand national influence through ideological or political alignment.
+
+This archetype may be implemented only if the game supports ideological or political systems.
+
+### Behaviour
+
+1. Seeks alliances with countries sharing its political objectives.
+2. Supports friendly governments.
+3. Dislikes hostile political rivals.
+4. Attempts to increase influence in neighbouring nations.
+5. May intervene to support an aligned country.
+6. Forms coalitions based on shared political interests.
+7. May reject otherwise beneficial alliances because of ideological differences.
+8. Attempts to spread its influence through diplomacy and military cooperation.
+
+Do not introduce unsupported ideology mechanics if the existing game has no such system. Use this archetype as a strategic personality instead.
+
+---
+
+# PART 2: MIXED AND HYBRID PERSONALITIES
+
+## 15. Nations should not be restricted to one simplistic archetype
+
+A country may combine several doctrines.
+
+For example:
+
+- Intelligent Aggressor + Sun Tzu Strategist.
+- Machiavellian Strategist + Opportunistic Manipulator.
+- Intelligent Peacekeeper + Defensive Fortress Strategist.
+- Clausewitz-Inspired Strategist + Hegemonic Superpower.
+- Napoleon-Inspired Expansionist + Opportunistic Survivor.
+
+Each nation should have:
+
+1. One primary doctrine.
+2. One optional secondary doctrine.
+3. Individual personality attributes.
+4. A strategic ambition.
+5. A preferred approach to warfare.
+6. A preferred approach to diplomacy.
+
+Secondary doctrines should modify the primary doctrine without creating contradictory or incoherent behaviour.
+
+For example, a Sun Tzu-inspired nation with an aggressive secondary doctrine may seek expansion but still prefer indirect approaches and favourable military conditions.
+
+---
+
+# PART 3: STRATEGIC DECISION-MAKING
+
+## 16. Make doctrines influence actual AI decisions
+
+Do not implement archetypes as labels that merely change notification text.
+
+Every doctrine must influence:
+
+- Alliance proposals.
+- Alliance acceptance and rejection.
+- Military assistance.
+- Troop demands.
+- War declarations.
+- Target selection.
+- Peace negotiations.
+- Diplomatic manipulation.
+- Coalition formation.
+- Allegiance changes.
+- Military withdrawals.
+- Long-term strategic planning.
+
+Two nations facing the same geopolitical circumstances should sometimes make different decisions because of their doctrines.
+
+## 17. Evaluate short-term and long-term interests
+
+Every nation should consider:
+
+### Short-term interests
+- Immediate threats.
+- Current military strength.
+- Nearby wars.
+- Vulnerable neighbours.
+- Available alliances.
+- Current territorial opportunities.
+
+### Long-term interests
+- Future regional dominance.
+- Diplomatic reputation.
+- Military sustainability.
+- Potential rival powers.
+- Alliance reliability.
+- Territorial overextension.
+- Future security.
+- Opportunities created by weakening competitors.
+
+A decision that is attractive in the short term may be harmful in the long term.
+
+The AI should be capable of recognising this trade-off, with different doctrines assigning different importance to each.
+
+## 18. Strategic prediction
+
+Where technically feasible, nations should estimate possible future outcomes.
+
+Examples:
+
+- What happens if Nation A defeats Nation B?
+- Will Nation C become the dominant regional power?
+- Could two hostile nations form an alliance?
+- Will joining a war create additional enemies?
+- Could a peaceful agreement leave the country vulnerable?
+- Would allowing two rivals to weaken each other create a territorial opportunity?
+
+Use simplified forecasting, not expensive exhaustive simulations.
+
+The system should work with information actually available to the nation and should sometimes make incorrect predictions.
+
+---
+
+# PART 4: STRATEGIC PERSONALITY EVOLUTION
+
+## 19. Allow doctrines to evolve carefully
+
+National personalities should remain relatively stable, but their strategic behaviour may change following major events.
+
+Examples:
+
+- A repeatedly invaded peaceful nation becomes more defensive and militarised.
+- An expansionist nation that suffers catastrophic defeats becomes more cautious.
+- A successful opportunistic nation becomes increasingly ambitious.
+- A nation betrayed by several allies becomes less trusting.
+- A nation that repeatedly wins through alliances becomes more diplomatic.
+- A powerful country becomes increasingly hegemonic.
+- A nation that experiences excessive war fatigue becomes more interested in peace.
+
+Do not completely regenerate national personalities after every event.
+
+Separate:
+
+- Stable national doctrine.
+- Current leadership personality, if supported.
+- Temporary strategic priorities.
+- Current diplomatic relationships.
+- Military and territorial circumstances.
+
+This allows nations to develop without losing their identity.
+
+---
+
+# PART 5: IMPLEMENTATION AND TESTING
+
+## 20. Doctrine-based decision architecture
+
+Integrate the doctrines into the existing AI decision engine.
+
+Suggested architecture:
+
+- NationalDoctrineManager.
+- StrategicPersonalityManager.
+- StrategicEvaluationEngine.
+- GeopoliticalThreatAssessment.
+- LongTermPlanningSystem.
+- DiplomaticDecisionEvaluator.
+- MilitaryDoctrineEvaluator.
+- StrategicMemoryManager.
+
+Use existing project modules where appropriate rather than creating unnecessary duplicate systems.
+
+## 21. Test distinct national personalities
+
+Run simulations with different combinations of nations.
+
+Examples:
+
+### Simulation A
+An Opportunistic Manipulator, Intelligent Peacekeeper and Intelligent Aggressor share borders.
+
+Observe whether:
+- The manipulator exploits conflicts between its neighbours.
+- The peacekeeper attempts to prevent escalation.
+- The aggressor seeks calculated expansion.
+
+### Simulation B
+A Sun Tzu Strategist faces a Napoleon-Inspired Expansionist.
+
+Observe whether:
+- The first attempts to isolate and outmanoeuvre its opponent.
+- The second attempts decisive military action.
+- Both adapt to the other's behaviour.
+
+### Simulation C
+A Naive Peacekeeper is surrounded by aggressive countries.
+
+Observe whether:
+- It attempts excessive negotiations.
+- Other nations exploit its weakness.
+- It eventually seeks protection or suffers the consequences of poor decisions.
+
+### Simulation D
+An Opportunistic Survivor is part of a collapsing coalition.
+
+Observe whether:
+- It reassesses the balance of power.
+- It seeks alternative protection.
+- It leaves when survival requires it.
+- Other nations react to its changing allegiance.
+
+### Simulation E
+A Hegemonic Superpower faces a coalition of smaller nations.
+
+Observe whether:
+- It attempts to divide the coalition.
+- It pressures smaller countries.
+- It uses military and diplomatic influence.
+- Its behaviour risks creating stronger opposition.
+
+### Simulation F
+An Honour-Bound Traditionalist is allied with an Opportunistic Manipulator.
+
+Observe whether:
+- The traditionalist honours the agreement.
+- The manipulator evaluates whether betrayal is beneficial.
+- Their different personalities create diplomatic tension.
+
+## 22. Final quality requirements
+
+The final simulation must demonstrate that:
+
+- Every nation has a distinct strategic identity.
+- Doctrines affect actual gameplay decisions.
+- Nations have different attitudes towards warfare and peace.
+- Some nations manipulate conflicts between rivals.
+- Some nations pursue peace intelligently.
+- Some nations pursue peace naively.
+- Some nations are aggressive but strategically intelligent.
+- Some nations prefer indirect warfare and deception.
+- Some nations prioritise clear political objectives.
+- Some nations pursue military expansion.
+- Some nations prioritise defence and survival.
+- Some nations pursue regional or global dominance.
+- Some nations value loyalty and diplomatic reputation.
+- Some nations are opportunistic and unpredictable.
+- Nations adapt to changing geopolitical conditions.
+- Different doctrines can produce alliances, rivalries, betrayals and unexpected developments.
+
+**FINAL REQUIREMENT:**
+
+Create a world where nations do not simply possess different military strengths. They must also possess different ways of thinking.
+
+A nation should have recognisable strategic habits throughout the game, but it must still adapt when circumstances change.
+
+The player should be able to observe the consequences of these different philosophies through actual wars, alliances, diplomatic manoeuvres, military deployments, territorial expansion and changing geopolitical relationships.
+
+Do not make every nation equally intelligent, equally aggressive or equally diplomatic. Strategic diversity is essential to the simulation.
