@@ -127,6 +127,27 @@ export function AIDebugDrawer({ sim, onClose, onFocusNation, onLaunchSampleAttac
         </button>
       </div>
 
+      {/* Hierarchical AI & Scheduler Summary */}
+      {(() => {
+        const sched = sim.getAISchedulerMetrics();
+        const lw = sim.getLightweightAIMetrics();
+        const aliveAi = sim.nations.filter((n) => n.alive && !n.isPlayer).length;
+        const tier1Count = Math.max(0, aliveAi - sched.activeTier2Count);
+        return (
+          <div className="px-2.5 py-1.5 border-b border-slate-800 bg-[#0A1424] flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[9.5px] font-mono-num text-slate-300">
+            <span>
+              T1: <strong className="text-sky-300">{tier1Count}</strong> ({lw.evalCount})
+            </span>
+            <span>
+              T2: <strong className="text-emerald-300">{sched.activeTier2Count}</strong>/{sched.survivingMajorPowers} (Thr {sched.threshold})
+            </span>
+            <span>
+              Q: <strong className="text-amber-300">{sched.queuedJobsCount}</strong> (P1 {sched.urgentEventsHandled})
+            </span>
+          </div>
+        );
+      })()}
+
       {/* Filter Bar */}
       <div className="flex items-center justify-between gap-1 px-2.5 py-1.5 border-b border-slate-800 bg-[#0D1A2E]">
         <div className="flex items-center gap-1">
@@ -175,6 +196,15 @@ export function AIDebugDrawer({ sim, onClose, onFocusNation, onLaunchSampleAttac
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className={`px-1 py-0.2 rounded text-[9px] font-mono-num font-bold ${PRIO_COLOR[d.priorityLevel]}`}>
                       P{d.priorityLevel}
+                    </span>
+                    <span
+                      className={`px-1 py-0.2 rounded text-[8.5px] font-mono-num font-bold ${
+                        sim.isNationTier2(d.nationId)
+                          ? 'bg-emerald-900/90 text-emerald-200 border border-emerald-500/40'
+                          : 'bg-sky-900/80 text-sky-200 border border-sky-500/35'
+                      }`}
+                    >
+                      {sim.isNationTier2(d.nationId) ? 'T2' : 'T1'}
                     </span>
                     <span className="w-2.5 h-2.5 rounded-[2px] shrink-0" style={{ backgroundColor: nation.color }} />
                     <span className="text-xs font-bold text-white truncate">{d.nationName}</span>

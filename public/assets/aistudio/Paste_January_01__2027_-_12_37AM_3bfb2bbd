@@ -1,0 +1,1125 @@
+# MASTER PROMPT: WORLD MAP VISUAL OVERHAUL — PREMIUM LIVING LANDSCAPES, ZOOM-ADAPTIVE TERRAIN & ZERO-UNNECESSARY PERFORMANCE COST
+
+## 1. Your role and overall objective
+
+Act as a world-class game art director, cartographic illustrator, senior graphics programmer, and performance optimization engineer.
+
+Your task is to transform the visual quality of the existing game's world map into a beautiful, sophisticated, richly illustrated living world.
+
+I want the map to feel like a premium hand-painted strategy atlas brought to life, rather than a flat political map with oversized mountain and tree icons placed on top.
+
+The natural world should feel genuinely beautiful:
+
+- Majestic mountain ranges with realistic artistic depth.
+- Expansive forests with lush, organic greenery.
+- Rolling hills and beautifully illustrated plains.
+- Natural deserts with elegant dune formations.
+- Distinctive snow-covered landscapes.
+- Beautiful coastlines and subtly animated oceans.
+- Carefully layered terrain details that make every region feel geographically convincing.
+
+However, there are two equally important requirements:
+
+**VISUAL QUALITY:  The map must look exceptionally beautiful, sophisticated, natural, and cohesive.**
+
+**PERFORMANCE: The visual improvements must be achieved intelligently, using caching, efficient rendering, adaptive detail, and minimal computational overhead.**
+
+I do not want a visually impressive map that consumes excessive CPU, GPU, RAM, or causes frame drops.
+
+The goal is maximum visual quality per unit of computational cost.
+
+Treat this as a complete natural-landscape art and rendering overhaul, not a cosmetic adjustment to the existing mountain and tree sprites.
+
+---
+
+# 2. First inspect the existing project before making changes
+
+Use the existing project as the source of truth.
+
+The project currently uses React, TypeScript, Vite, and Canvas 2D rendering.
+
+Important existing files include:
+
+- `src/components/BlitzCanvas.tsx`
+- `src/engine/mapLandscapes.ts`
+- `src/engine/blitzMap.ts`
+- `src/engine/mapGenerator.ts`
+- `src/config/blitzConfig.ts`
+
+The existing landscape system already includes:
+
+- SVG-inspired vector artwork.
+- Path2D-based drawing.
+- Pre-rendered canvas stamps.
+- Deterministic landscape placement.
+- Different landscape categories for different terrain types.
+- Basic zoom-dependent LOD.
+- Ocean wave animations.
+- Shoreline effects.
+- Cloud animations.
+- Viewport culling.
+
+Do not blindly discard this functionality.
+
+Inspect how everything currently works, identify the architectural limitations, and improve the existing implementation wherever possible.
+
+In particular, investigate the current rendering order in `BlitzCanvas.tsx`.
+
+At present, the ownership map is rendered into an offscreen canvas, followed by ocean animations and landscape stamps. This makes decorative objects visually sit on top of the political map. The current ownership-based transparency adjustment is also insufficient to prevent large objects from visually crossing ownership boundaries.
+
+Address this architectural problem rather than merely decreasing the transparency of the existing illustrations.
+
+**Preserve the existing game engine, simulation, map generation, territorial ownership, diplomacy, battles, expansion mechanics, camera controls, and gameplay interface.**
+
+This assignment concerns the visual map-rendering system. Do not unnecessarily redesign or modify unrelated systems.
+
+---
+
+# 3. Overall artistic direction
+
+I want a premium illustrated geographical atlas aesthetic.
+
+The visual language should combine:
+
+- Beautiful hand-painted cartographic illustration.
+- Sophisticated vector artwork.
+- Natural terrain shading.
+- Organic silhouettes.
+- Subtle environmental depth.
+- Carefully controlled colors.
+- Delicate shadows and highlights.
+- Beautiful landscape composition.
+
+The result should feel like a professionally illustrated strategy game world.
+
+It should NOT resemble:
+
+- Emoji-like trees.
+- Oversized cartoon mountains.
+- Basic triangular mountain icons.
+- Repetitive clip-art illustrations.
+- Random SVG objects scattered across the map.
+- Generic low-poly terrain.
+- Excessively bright, saturated, or plastic-looking graphics.
+
+The artwork should feel like it belongs to the underlying geography.
+
+For example, a mountain range should look like a connected geological landscape, not a collection of individual mountain stickers.
+
+Likewise, a forest should look like an actual forested region rather than dozens of unrelated trees scattered across a country.
+
+### Preferred visual palette
+
+Use a coherent natural palette:
+
+**Forests and vegetation**
+- Deep forest green.
+- Rich emerald.
+- Moss green.
+- Sage green.
+- Olive green.
+- Soft sunlit yellow-green.
+
+**Mountains**
+- Natural slate.
+- Charcoal grey.
+- Muted blue-grey.
+- Warm stone.
+- Natural snow white.
+- Subtle cream highlights.
+
+**Plains**
+- Soft meadow green.
+- Warm grass green.
+- Muted golden vegetation.
+- Natural earth tones.
+
+**Deserts**
+- Sandy beige.
+- Warm ochre.
+- Subtle terracotta.
+- Muted golden highlights.
+
+**Water**
+- Deep navy blue.
+- Rich ocean blue.
+- Muted teal.
+- Turquoise shallows.
+- Soft pale-blue reflections.
+
+Use a consistent lighting direction across the entire world. Mountain highlights, tree highlights, terrain shadows, and other environmental details must all follow the same light source.
+
+The artwork should have enough depth to feel dimensional but remain clean and readable when combined with brightly colored national territories.
+
+---
+
+# 4. Mountains: create beautiful, geographically convincing mountain systems
+
+The existing triangular mountain appearance must be substantially improved.
+
+I want mountains to look like natural mountain ranges, not isolated decorative icons.
+
+### A. Mountain silhouettes
+
+Develop several distinct mountain formations:
+
+1. Tall alpine peaks.
+2. Connected mountain ridges.
+3. Rounded distant mountain ranges.
+4. Jagged rocky mountain systems.
+5. Snow-covered high-altitude ranges.
+6. Dry, rugged mountain formations.
+7. Low foothills surrounding major mountain ranges.
+
+Individual peaks must have varied:
+
+- Heights.
+- Widths.
+- Slopes.
+- Silhouettes.
+- Spacing.
+- Rock colors.
+- Snow coverage.
+
+Avoid repeating identical mountain shapes.
+
+Use irregular, organic silhouettes and natural transitions between peaks.
+
+### B. Mountain depth and shading
+
+Each mountain should have carefully designed visual depth.
+
+Include:
+
+- Sunlit slopes.
+- Darker opposing slopes.
+- Subtle cast shadows.
+- Natural rock facets.
+- Delicate ridge lines.
+- Snow caps where geographically appropriate.
+- Slightly darker foothills.
+- Beautiful transitions between mountain peaks.
+
+Avoid excessive dark outlines around every mountain.
+
+The shading should make mountain formations feel like part of the landscape, rather than individual illustrations pasted on it.
+
+### C. Mountain-range composition
+
+Mountains must form coherent geographic groups.
+
+Instead of randomly scattering individual peaks, create connected mountain systems with:
+
+- Main peaks.
+- Secondary peaks.
+- Smaller surrounding formations.
+- Natural gaps and valleys.
+- Irregular foothills.
+
+Large mountain systems should generally follow the underlying elevation and terrain information.
+
+Do not create arbitrary mountain ranges across flat plains or lowlands.
+
+Where the map contains suitable elevation data, use it to determine mountain placement and orientation.
+
+### D. Mountain zoom behavior
+
+At extreme zoom-out:
+- Mountains should merge into subtle, elegant mountain-range silhouettes.
+- Do not render individual sharp mountain icons.
+- Represent entire ranges through broad, recognizable geographic relief.
+
+At medium zoom:
+- Reveal individual peaks.
+- Show connected ridges and overlapping formations.
+- Introduce subtle highlights and shadows.
+
+At close zoom:
+- Reveal richer rocky surfaces.
+- Show smaller ridges, snow caps, foothills, and mountain shadows.
+- Increase geometric detail without making the mountains look noisy.
+
+The transition must be seamless.
+
+---
+
+# 5. Forests and trees: create genuinely beautiful lush landscapes
+
+This is one of the most important parts of the redesign.
+
+The existing tree artwork looks too much like individual cartoon-like objects placed over the terrain.
+
+Replace that visual approach with a proper vegetation-rendering system.
+
+### A. Different tree varieties
+
+Develop several coordinated tree designs.
+
+**Temperate forests**
+- Beautiful broadleaf trees.
+- Natural rounded canopies.
+- Multiple shades of green.
+- Subtle internal foliage details.
+- Organic canopy silhouettes.
+
+**Coniferous forests**
+- Tall pine trees.
+- Dense spruce formations.
+- Natural layered branches.
+- Darker green shadows.
+- Distinctive pointed silhouettes.
+
+**Tropical forests**
+- Dense broadleaf vegetation.
+- Larger overlapping canopies.
+- Rich emerald and deep green tones.
+- Occasional tropical palms where appropriate.
+
+**Palm vegetation**
+- Elegant palm silhouettes.
+- Naturally curved trunks.
+- Distinctive leaves.
+- Suitable placement in tropical and subtropical regions.
+
+**Boreal and cold forests**
+- Dark pine and spruce trees.
+- Muted green tones.
+- Frosted foliage where appropriate.
+- Natural transitions into snowy terrain.
+
+Do not use every tree type everywhere.
+
+Determine vegetation styles from available biome, latitude, elevation, and climate information.
+
+### B. Forests must look like actual forests
+
+This is critical.
+
+Do not simply place hundreds of individual trees at random coordinates.
+
+Instead, create a layered forest composition.
+
+At a distance, forests should look like expansive green landmasses with naturally varying canopy coverage.
+
+Use:
+- Irregular forest clusters.
+- Overlapping canopy masses.
+- Different shades of green.
+- Natural density variations.
+- Small clearings.
+- Organic forest edges.
+- Occasional individual tall trees.
+
+At medium zoom, forest clusters should begin revealing individual tree shapes.
+
+At close zoom, individual trees should become distinguishable, with:
+- Different heights.
+- Different canopy shapes.
+- Subtle foliage shading.
+- Natural shadows.
+- Appropriate spacing.
+- Slight orientation variations.
+
+The overall impression should be a continuous forest rather than a collection of disconnected icons.
+
+### C. Forest density and geography
+
+Vegetation density must depend on terrain suitability.
+
+For example:
+
+- Tropical rainforest regions should feel dense and lush.
+- Temperate regions should contain varied woodland.
+- Northern regions should have coniferous vegetation.
+- Deserts should have very sparse vegetation.
+- High mountain regions should gradually lose tree coverage.
+- Tundra should have extremely limited vegetation.
+
+Use existing map information wherever possible.
+
+Do not introduce random vegetation into unsuitable terrain.
+
+---
+
+# 6. Plains, hills, grasslands, and other landforms
+
+Do not leave large geographical regions looking empty.
+
+Develop subtle natural terrain artwork for the areas between major landmarks.
+
+### Plains and grasslands
+
+Use:
+- Soft grassland textures.
+- Subtle variations in green and ochre.
+- Occasional grass clusters.
+- Beautiful meadow-like surface patterns.
+- Light natural shading.
+
+At lower zoom levels, these should merge into an attractive continuous terrain surface.
+
+At higher zoom levels, subtle grass details may become visible.
+
+Never create an excessive number of individual grass objects.
+
+### Rolling hills
+
+Develop smooth, organic hill formations.
+
+Use:
+- Layered hill silhouettes.
+- Soft contour shading.
+- Natural light and shadow.
+- Smooth transitions into plains and mountains.
+
+Hills must not look like repeated semicircle icons.
+
+### Valleys
+
+Create subtle valleys between hills and mountains.
+
+Use lighter or darker terrain transitions to introduce geographical depth.
+
+Valleys should feel like natural landscape features.
+
+### Vegetation transitions
+
+Avoid abrupt transitions between biomes.
+
+For example, a forest should gradually transition into grassland or foothills rather than suddenly ending in a perfectly straight line.
+
+The entire terrain should feel geographically continuous.
+
+---
+
+# 7. Deserts, snowfields, wetlands, and special terrain
+
+Every biome should receive its own coordinated visual treatment.
+
+### Deserts
+
+Create:
+
+- Long, smooth dune formations.
+- Soft dune shadows.
+- Gentle sandy color variations.
+- Natural wind-shaped ridge patterns.
+- Occasional dry shrubs.
+- Rare oasis vegetation where suitable.
+
+At distant zoom levels, dunes should become subtle flowing terrain patterns.
+
+At close zoom, more detailed dune ridges should appear.
+
+Do not cover deserts with oversized individual dune icons.
+
+### Snow and tundra
+
+Create:
+
+- Beautiful snow-covered terrain.
+- Subtle icy-blue shadows.
+- Natural white snow surfaces.
+- Frozen ridges.
+- Glacial formations.
+- Sparse cold-region vegetation.
+
+Snow must not be pure white everywhere.
+
+Use controlled color variation to create depth.
+
+### Wetlands and swamps
+
+Where supported by the terrain data, develop:
+
+- Muted green marshes.
+- Subtle water patches.
+- Reed clusters.
+- Mossy vegetation.
+- Irregular wetland textures.
+
+Avoid exaggerated swamp illustrations.
+
+---
+
+# 8. Oceans and coastlines: create a beautiful living water system
+
+Water should become an important part of the visual identity of the map.
+
+The current ocean appearance should be upgraded with elegant, subtle environmental effects.
+
+### A. Ocean colors
+
+Use a natural water palette.
+
+Deep ocean areas should be darker.
+
+Water near the coast should gradually become lighter and more turquoise.
+
+Introduce subtle depth-related color transitions using available coast-distance or water information.
+
+The result should create a convincing distinction between:
+- Deep ocean.
+- Intermediate ocean.
+- Shallow coastal water.
+- Beach and shoreline transitions.
+
+### B. Ocean animations
+
+I want subtle, beautiful, continuously flowing ocean animations.
+
+Possible effects include:
+
+- Slowly moving curved wave lines.
+- Delicate light reflections.
+- Soft shimmering patches.
+- Occasional gentle surface glints.
+- Subtle coastal water movement.
+
+The animations must be extremely restrained.
+
+They should make the world feel alive without becoming distracting.
+
+Avoid:
+- Large animated waves.
+- Excessive particles.
+- Hundreds of animated reflections.
+- Constant flashing.
+- High-frequency movement.
+- Large full-screen shader effects.
+
+The ocean should look calm, beautiful, and naturally alive.
+
+### C. Coastlines
+
+Improve the transition between land and water.
+
+Include:
+
+- Subtle shallow-water gradients.
+- Soft coastal shading.
+- Natural shoreline color variation.
+- Delicate foam along selected coastlines.
+- Occasional restrained coastal shimmer.
+
+Do not create thick bright white outlines around every coastline.
+
+Water effects must remain entirely within water wherever possible and must never obscure land boundaries.
+
+### D. Animation efficiency
+
+Use the existing animation loop and timestamp.
+
+Precompute animation anchors and phases.
+
+Only animate visible water elements.
+
+Use slow mathematical movement instead of expensive particle simulations.
+
+Respect reduced-motion preferences.
+
+Do not introduce a second independent animation loop.
+
+---
+
+# 9. MOST IMPORTANT: intelligent zoom-dependent landscape rendering
+
+This feature must be treated as a fundamental part of the architecture, not an optional visual enhancement.
+
+I specifically want the landscape to transform naturally as the player zooms.
+
+Simply enlarging the same tree or mountain SVG at every zoom level is not sufficient.
+
+Different zoom levels should reveal fundamentally different levels of geographical detail.
+
+Implement a multi-level Level of Detail (LOD) system.
+
+First inspect the actual camera zoom limits and coordinate transformations used by the game. Set the thresholds according to the real camera behavior, not arbitrary assumed values.
+
+### LOD 0: World overview
+
+When the player is significantly zoomed out:
+
+- Individual trees should disappear.
+- Forests should look like beautiful green canopy regions.
+- Mountains should become connected distant mountain-range silhouettes.
+- Plains should become smooth geographical color variations.
+- Deserts should become flowing sandy formations.
+- Oceans should show only very subtle large-scale movement.
+
+The overall map should look clean, artistic, and geographically recognizable.
+
+The player should be able to understand the entire world without visual clutter.
+
+### LOD 1: Strategic zoom
+
+At a moderate zoom:
+
+- Forest formations should become more distinguishable.
+- Mountain ranges should reveal several separate peaks.
+- Rolling hills should become visible.
+- Larger vegetation clusters should be recognizable.
+- Coastal details should become more apparent.
+
+The map should look considerably richer without becoming crowded.
+
+### LOD 2: Regional zoom
+
+At a closer zoom:
+
+- Reveal individual trees within forests.
+- Introduce several tree varieties.
+- Show detailed mountain shapes.
+- Reveal dune ridges.
+- Introduce grassland details.
+- Reveal smaller vegetation clusters.
+- Make topographical variations more noticeable.
+
+### LOD 3: Close zoom
+
+At the highest useful zoom:
+
+- Individual trees should become beautifully illustrated.
+- Mountain surfaces should reveal additional rock and snow detail.
+- Forest canopies should show subtle internal foliage shading.
+- Small shrubs, grass clusters, and terrain textures may become visible.
+- Hills should show more detailed slopes and shadows.
+
+Do not overload the screen with unnecessary micro-details.
+
+### Seamless transitions
+
+LOD changes must not create noticeable popping.
+
+When transitioning between levels:
+
+- Crossfade the old and new representations.
+- Avoid sudden disappearance of entire forest regions.
+- Avoid sudden appearance of huge detailed objects.
+- Keep the overall terrain composition consistent.
+- Prevent two LOD versions from being displayed at full opacity simultaneously.
+
+Use hysteresis or carefully designed transition thresholds where needed to prevent rapid switching around zoom boundaries.
+
+**Important principle: As the player zooms out, the landscape should become more abstract. As the player zooms in, it should progressively reveal more detailed representations of the same geographical features.**
+
+This is how professional map-rendering systems should behave.
+
+---
+
+# 10. Intelligent landscape placement and geographical composition
+
+Beautiful assets are useless if they are poorly positioned.
+
+Placement quality is as important as artwork quality.
+
+Every natural feature must appear intentionally positioned.
+
+### A. Natural distribution
+
+Avoid obvious grids, repetitive patterns, and evenly spaced decorations.
+
+Use deterministic seeded placement with an appropriate spatial distribution method, such as blue-noise or Poisson-disk sampling.
+
+Features should form natural clusters and groups.
+
+Use varied spacing based on the size of each object.
+
+### B. Terrain awareness
+
+Use existing information such as:
+
+- Terrain type.
+- Biome.
+- Elevation.
+- Latitude.
+- Coastline distance.
+- Land and water masks.
+- Map dimensions.
+- Map seed.
+
+Every asset must be appropriate for the location.
+
+For example, do not place forests in the middle of an unsuitable desert or tall alpine forests on the highest snowy mountain peaks.
+
+### C. Correct positioning
+
+Every object should have a convincing relationship with the ground beneath it.
+
+Trees should be anchored at their trunks.
+
+Mountain formations should sit naturally against the ground.
+
+Shadows should fall consistently.
+
+Large objects should not overlap one another in visually awkward ways.
+
+Avoid objects that appear to float above the ground.
+
+Do not allow decorative objects to extend beyond their intended land or water areas.
+
+### D. Avoid repetitive appearance
+
+Create several variations of each asset.
+
+Vary:
+- Size.
+- Shape.
+- Scale.
+- Orientation.
+- Color.
+- Spacing.
+- Density.
+- Internal details.
+
+The variations must remain stylistically consistent.
+
+The player should not be able to see an obvious repeating pattern when looking at large areas of the map.
+
+---
+
+# 11. CRITICAL: national boundaries and political-map clarity
+
+This requirement has equal importance to the visual artwork itself.
+
+The game is a territorial strategy game. Political borders must always remain visually dominant and perfectly readable.
+
+I do not want trees, mountains, hills, or any other illustrations to make national boundaries look broken, obscured, distorted, or visually confused.
+
+### Mandatory rendering hierarchy
+
+Redesign the rendering layers so that the natural environment belongs to the geographical terrain rather than appearing as stickers placed on top of the political map.
+
+The preferred conceptual rendering order is:
+
+1. Base natural terrain.
+2. Static landscape artwork and vegetation.
+3. Dynamic national ownership colors.
+4. Province and nation boundary lines.
+5. Selection outlines and gameplay effects.
+6. Buildings, flags, military markers, and other gameplay objects.
+7. Country names, troop counts, and labels.
+8. Screen-space game interface.
+
+Adapt this order to the actual existing renderer without duplicating existing drawing operations.
+
+### Border protection
+
+The following rules are mandatory:
+
+- National boundaries must remain crisp.
+- The natural artwork must never cover political border strokes.
+- Mountain illustrations must not create the impression of broken borders.
+- Trees must not obscure boundary lines.
+- Large decorative objects must not visually merge two differently colored territories.
+- Avoid placing high-contrast focal illustrations directly on important political boundaries.
+- Do not allow decorations to spill outside the actual land mask.
+- Keep the game’s original province and national ownership information intact.
+
+The preferred solution is to render the natural terrain beneath the ownership layer and then redraw political boundaries cleanly above it.
+
+Where appropriate, create a small visual exclusion margin for prominent decorative objects near active boundaries.
+
+If using dynamic boundary masks, update them intelligently when ownership changes rather than recalculating expensive geometry every frame.
+
+### Territory-color preservation
+
+I still want national territory colors to remain beautiful, recognizable, and dominant.
+
+Do not make the ownership colors washed out simply to reveal the background landscape.
+
+Preserve approximately the existing visual strength of the political colors, then tune the overlay compositing against the new natural background.
+
+The landscape must enrich the map, not compete with the territorial ownership system.
+
+---
+
+# 12. A proper rendering architecture: SVG beauty without SVG overhead
+
+This is where I want the implementation to be particularly intelligent.
+
+I want high-quality vector-inspired SVG artwork, but I do not want a separate live SVG element for every tree, mountain, or rock.
+
+That would be an unnecessarily expensive approach.
+
+Use the existing Canvas 2D architecture.
+
+### Recommended approach
+
+1. Design landscape assets using SVG-inspired paths and vector geometry.
+2. Compile the paths once.
+3. Rasterize reusable artwork into optimized offscreen canvas sprites or sprite atlases.
+4. Generate multiple appropriate LOD representations.
+5. Cache the resulting assets.
+6. Reuse cached assets through efficient canvas draw operations.
+7. Avoid generating new SVG geometry during each frame.
+
+The same tree artwork should not need to be reconstructed every time it is rendered.
+
+### Efficient caching
+
+Use static landscape caches wherever beneficial.
+
+Consider dividing the world into manageable spatial chunks.
+
+Pre-render static natural terrain details into chunk-level offscreen canvases and draw only chunks visible in the current viewport.
+
+Use a sensible cache policy:
+
+- Pre-render once per map or terrain configuration.
+- Reuse cached chunks.
+- Invalidate only when genuinely necessary.
+- Avoid regenerating the entire landscape when a single territory changes.
+- Limit cache memory usage.
+- Use an LRU or equivalent eviction strategy if chunk caching is required.
+
+Do not create large redundant high-resolution copies of the entire world if a smaller sprite atlas and chunk system would be more efficient.
+
+Do not introduce unnecessary graphics libraries or dependencies.
+
+Do not migrate the project to WebGL, Three.js, or an elaborate rendering framework simply to draw terrain.
+
+Use the existing Canvas 2D renderer unless profiling proves that a specific part absolutely requires another approach.
+
+---
+
+# 13. Performance optimization: visual quality must not come at the expense of gameplay
+
+I want this system designed for smooth gameplay on ordinary computers, including systems with integrated graphics.
+
+The game must remain responsive during:
+
+- Fast map panning.
+- Continuous zooming.
+- Large-scale territorial expansion.
+- Numerous simultaneous battles.
+- Large-world gameplay.
+- Long gameplay sessions.
+- Frequent changes in territory ownership.
+
+### Performance requirements
+
+**A. No unnecessary per-frame work**
+
+Do not:
+- Rebuild SVG paths every frame.
+- Generate new landscape assets every frame.
+- Recalculate deterministic object positions every frame.
+- Allocate large arrays repeatedly during rendering.
+- Scan the entire world for decorative objects on every frame.
+- Create individual DOM elements for terrain features.
+- Add additional animation loops.
+
+**B. Viewport-based rendering**
+
+Only render landscape features inside or immediately around the visible viewport.
+
+Use spatial buckets or another efficient spatial index so that rendering does not require scanning every decorative object in the entire map.
+
+**C. Static versus dynamic content**
+
+Separate static landscape artwork from genuinely dynamic effects.
+
+Static:
+- Mountain geometry.
+- Forest placement.
+- Tree artwork.
+- Grassland textures.
+- Dunes.
+- Terrain surface details.
+
+Dynamic:
+- Ocean shimmer.
+- Very subtle water movement.
+- Existing environmental animations.
+
+Static objects should be cached rather than recalculated.
+
+**D. Adaptive quality**
+
+Automatically reduce unnecessary visual work when the game is zoomed out.
+
+For example:
+- Use merged forest shapes instead of hundreds of trees.
+- Replace individual mountain geometry with mountain silhouettes.
+- Disable tiny details that cannot be seen on screen.
+- Reduce animation sampling when the visible area is very large.
+
+Do not sacrifice the actual visual composition just to display more objects.
+
+**E. Reduced motion**
+
+Respect `prefers-reduced-motion`.
+
+When enabled, stop unnecessary environmental animation while retaining the beautiful static artwork.
+
+**F. Memory management**
+
+Avoid unbounded cache growth.
+
+Reuse sprite atlases and cached textures.
+
+Ensure that changing maps or game modes releases obsolete landscape resources where appropriate.
+
+### Target
+
+Preserve the existing game's performance characteristics.
+
+Aim for smooth 60 FPS gameplay under representative conditions, with landscape rendering introducing minimal additional frame cost.
+
+Measure actual performance before and after implementation rather than simply assuming that an implementation is lightweight.
+
+Where practical, target approximately 2–3 ms or less for visible landscape rendering on a representative mid-range system, after initial caching.
+
+Do not sacrifice overall responsiveness to satisfy a cosmetic effect.
+
+---
+
+# 14. Attention to small visual details
+
+The difference between an ordinary map and an excellent map is often the quality of its smallest details.
+
+Pay attention to:
+
+- Natural transitions between different biomes.
+- Consistent lighting direction.
+- Natural-looking shadows.
+- Appropriate object scale.
+- Organic silhouette variations.
+- Subtle terrain color changes.
+- Mountain and forest composition.
+- Natural coastal transitions.
+- Correct layering of foreground and background elements.
+- Balanced density of vegetation.
+- Proper visual depth.
+- A consistent illustration style throughout the entire world.
+
+Avoid visual noise.
+
+Not every geographical area needs to contain an illustration.
+
+Negative space is important.
+
+A beautiful landscape needs open plains, empty valleys, quiet ocean areas, and clear visual breathing room.
+
+The final map should feel thoughtfully illustrated rather than densely decorated.
+
+---
+
+# 15. Maintain complete compatibility with the existing game
+
+This is not a request to rebuild the game.
+
+Preserve:
+
+- Existing map generation.
+- World dimensions.
+- Terrain data.
+- Province boundaries.
+- National borders.
+- Territory ownership.
+- Player-controlled territories.
+- Neutral territories.
+- Expansion animation.
+- Combat effects.
+- Selection and hover behavior.
+- Buildings and landmarks.
+- Flags.
+- Troop counts.
+- Country labels.
+- Minimap functionality.
+- Zooming and camera movement.
+- Existing game modes and map configurations.
+- Save and load functionality.
+
+The artwork must automatically adapt to different world sizes and geographical regions.
+
+It must not rely on a single hardcoded map layout.
+
+The system should also work correctly with small islands, narrow coastlines, large continental regions, and irregularly shaped territories.
+
+Do not modify the simulation engine, combat calculations, AI, economy, or expansion mechanics for this assignment.
+
+---
+
+# 16. Implementation procedure
+
+Work through the following stages.
+
+### Stage 1: Audit
+
+Inspect the complete existing map-rendering pipeline.
+
+Identify:
+- Actual camera zoom limits.
+- Coordinate transformations.
+- Terrain data structures.
+- Current landscape assets.
+- Current asset placement algorithms.
+- Ownership overlay generation.
+- Political boundary rendering.
+- Animation pipeline.
+- Existing performance bottlenecks.
+
+Understand the interactions between `BlitzCanvas.tsx` and `mapLandscapes.ts` before modifying them.
+
+### Stage 2: Design the improved architecture
+
+Establish a clear separation between:
+
+- Static base terrain.
+- Static natural landscape artwork.
+- Dynamic ownership colors.
+- Political boundaries.
+- Environmental animations.
+- Gameplay graphics.
+
+Choose an efficient caching strategy.
+
+Establish the actual zoom ranges for each LOD level.
+
+### Stage 3: Improve the artwork
+
+Redesign the mountains, trees, forests, hills, dunes, plains, snowfields, and water effects.
+
+Ensure the artwork follows the visual direction described above.
+
+Create enough unique asset variations to avoid repetitive placement.
+
+### Stage 4: Implement intelligent placement
+
+Use deterministic, biome-aware placement.
+
+Improve the spatial distribution and composition of natural features.
+
+Prevent visually awkward overlaps and incorrect terrain placement.
+
+### Stage 5: Implement zoom-dependent LOD
+
+Introduce the appropriate visual representations for each zoom level.
+
+Ensure that transitions are smooth.
+
+Do not merely resize existing sprites.
+
+### Stage 6: Fix the rendering hierarchy
+
+Ensure natural landscape artwork appears integrated with the geographical ground.
+
+Keep ownership colors recognizable.
+
+Render political boundaries and gameplay information above environmental details.
+
+Eliminate the visual interference currently caused by decorations being drawn over national boundaries.
+
+### Stage 7: Optimize
+
+Implement:
+- Cached sprites.
+- Chunk caching where beneficial.
+- Viewport culling.
+- Spatial indexing.
+- Efficient drawing.
+- Reusable animation calculations.
+- Memory limits.
+
+Avoid premature architectural complexity.
+
+### Stage 8: Test and refine
+
+Test every zoom level.
+
+Test several different geographical regions.
+
+Test large and small maps.
+
+Test different biome combinations.
+
+Test active territorial expansion while decorations are visible.
+
+Test continuous panning and zooming.
+
+Pay particular attention to national boundaries, because these are essential to the game's visual readability.
+
+---
+
+# 17. Final quality standards and acceptance criteria
+
+Do not consider this task complete merely because the new assets have been added.
+
+The completed result must satisfy all of the following.
+
+**Visual quality**
+- Mountains look like beautifully illustrated mountain ranges.
+- Forests look like continuous natural vegetation.
+- Trees look sophisticated rather than cartoonish.
+- Plains, hills, and deserts have attractive geographical texture.
+- Oceans feel calm and alive.
+- Every biome has an appropriate identity.
+- All illustrations share a consistent visual style.
+
+**Zoom quality**
+- Far zoom shows beautiful geographic composition.
+- Medium zoom progressively reveals additional detail.
+- Close zoom reveals individually distinguishable natural features.
+- Transitions do not pop, flicker, or suddenly change appearance.
+
+**Political readability**
+- National and provincial boundaries remain crisp.
+- Decorative art never obscures important border lines.
+- Country colors remain dominant.
+- Flags, troop counts, labels, and gameplay objects remain readable.
+- No decorative objects visually merge neighboring territories.
+
+**Performance**
+- No unnecessary per-frame SVG generation.
+- No excessive DOM elements.
+- No unbounded caches.
+- No additional animation loops.
+- No unnecessary full-world calculations every frame.
+- No significant FPS degradation.
+- No memory growth during prolonged gameplay.
+
+**Compatibility**
+- All existing game mechanics remain unchanged.
+- Existing map interactions continue to work.
+- Existing maps and game modes remain functional.
+- No broken rendering after territory changes.
+- No TypeScript errors or build failures.
+
+---
+
+# 18. Final instructions
+
+Be ambitious with the artistic quality but conservative with computational complexity.
+
+I would rather have 500 beautifully designed, properly placed, cached landscape elements than 10,000 poorly positioned, individually animated objects.
+
+The objective is not to maximize the number of trees, mountains, or visual effects.
+
+It is to maximize the beauty, geographical realism, visual composition, and perceived richness of the world.
+
+The player should be able to zoom out and see a beautiful illustrated world, then zoom into a specific region and discover increasingly detailed forests, mountain ranges, valleys, and natural terrain.
+
+At the same time, the political map must remain perfectly readable and the game must remain smooth.
+
+**Do not stop after producing a technical proposal. Actually implement the improvements in the existing project.**
+
+After implementation:
+
+1. Run the TypeScript checks.
+2. Run the production build.
+3. Fix any errors introduced by your changes.
+4. Test the map at different zoom levels.
+5. Verify boundary readability and landscape placement.
+6. Compare performance with the original renderer.
+7. Summarize the files modified and the improvements implemented.
+8. Clearly identify any remaining limitations.
+
+Do not use placeholder artwork.
+
+Do not leave unfinished rendering functions.
+
+Do not silently remove existing functionality.
+
+**Final objective: Turn the current map into a beautiful, sophisticated, living illustrated world with lush landscapes, elegant mountain systems, natural forests, animated oceans, and seamless zoom-dependent detail, while keeping the rendering architecture exceptionally efficient.**

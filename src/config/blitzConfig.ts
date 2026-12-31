@@ -21,10 +21,17 @@ export const BLITZ_STYLE = {
   coastGlowCells: 4,
 } as const;
 
+export const REFRESH_RATE_OPTIONS = [20, 30, 45, 60, 120] as const;
+export type SimRefreshRateHz = (typeof REFRESH_RATE_OPTIONS)[number];
+
 export const BLITZ_SIM_CONFIG = {
   fixedDt: 1 / 60,
-  maxFrameDt: 0.1,
-  maxSubSteps: 8,
+  defaultTickRateHz: 60 as SimRefreshRateHz,
+  minAdvancedAIThreshold: 7,
+  maxAdvancedAIThreshold: 15,
+  defaultAdvancedAIThreshold: 15,
+  maxFrameDt: 0.06,
+  maxSubSteps: 4,
   economyTickSec: 0.5,
   autoExpandIntervalSec: 1.15,
   emergencyTroopsCost: 80_000,
@@ -35,7 +42,18 @@ export const BLITZ_SIM_CONFIG = {
   speeds: [1, 2, 3, 4] as const,
 } as const;
 
-import type { ExpansionControlsConfig, ExpansionDesignId } from '../types/blitz';
+export function sanitizeAdvancedAIThreshold(
+  val: unknown,
+  fallback: number = BLITZ_SIM_CONFIG.defaultAdvancedAIThreshold
+): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.max(
+    BLITZ_SIM_CONFIG.minAdvancedAIThreshold,
+    Math.min(BLITZ_SIM_CONFIG.maxAdvancedAIThreshold, Math.round(val))
+  );
+}
+
+import type { EconomyTuningConfig, ExpansionControlsConfig, ExpansionDesignId } from '../types/blitz';
 
 export const BLITZ_COMBAT_CONFIG = {
   /** Base front-depth speed formula (kept for compatibility/telemetry) */
@@ -263,6 +281,7 @@ export const DEFAULT_EXPANSION_CONTROLS: ExpansionControlsConfig = {
   multiDirectionBias: 1.0,
   narrowSpaceCompression: 1.0,
   combatPressureResponse: 1.0,
+  combatExpansionTime: 2.0,
 };
 
 export interface ExpansionDialSpec {
@@ -339,5 +358,245 @@ export const EXPANSION_DIAL_SPECS: ExpansionDialSpec[] = [
     suffix: '×',
     description: 'Sensitizes advance speed to war intensity and clash momentum.',
   },
+  {
+    key: 'combatExpansionTime',
+    label: 'Combat Expansion Time',
+    min: 0.5,
+    max: 20.0,
+    step: 0.25,
+    suffix: '×',
+    description: 'Controls how long it takes to capture enemy land. Higher values give defenders much more time to respond while keeping unspent troops & gold safe.',
+  },
 ];
+
+export const DEFAULT_ECONOMY_TUNING: EconomyTuningConfig = {
+  troopRateMult: 1.0,
+  goldRateMult: 1.0,
+  landTroopCapMult: 1.0,
+  landGoldRateMult: 1.0,
+  baseTroopCap: BLITZ_GROWTH_CONFIG.baseTroopCap,
+  baseGoldRate: 900,
+  cityTroopCapBonus: BLITZ_SIM_CONFIG.cityTroopCapBonus,
+  factoryGoldBonus: 2_600,
+  portGoldBonus: 1_500,
+  barracksTroopRateBonus: BLITZ_GROWTH_CONFIG.barracksBonusPerLevel,
+  emergencyBaseCooldownSec: BLITZ_SIM_CONFIG.emergencyTroopsCooldownSec,
+  emergencyCooldownStepSec: 0,
+  emergencyCostIncreasePct: 0,
+  emergencyTroopsPct: Math.round(BLITZ_SIM_CONFIG.emergencyTroopsFraction * 100),
+  emergencyBaseCost: BLITZ_SIM_CONFIG.emergencyTroopsCost,
+};
+
+export interface EconomySliderSpec {
+  key: keyof EconomyTuningConfig;
+  label: string;
+  fantasyLabel?: string;
+  min: number;
+  max: number;
+  step: number;
+  format: 'mult' | 'int' | 'gold' | 'sec' | 'plus_sec' | 'pct' | 'plus_pct' | 'per_sec';
+  description: string;
+}
+
+export interface EconomySliderGroup {
+  id: 'growth' | 'buildings' | 'emergency';
+  title: string;
+  subtitle: string;
+  sliders: EconomySliderSpec[];
+}
+
+export const ECONOMY_TUNING_GROUPS: EconomySliderGroup[] = [
+  {
+    id: 'growth',
+    title: 'Troop & Gold Rates & Landmass Scaling',
+    subtitle: 'Control global recruitment, gold generation, and how much every conquered region boosts them.',
+    sliders: [
+      {
+        key: 'troopRateMult',
+        label: 'Troop Rate Control',
+        min: 0.25,
+        max: 4.0,
+        step: 0.05,
+        format: 'mult',
+        description: 'Global multiplier on how fast every nation recruits new troops.',
+      },
+      {
+        key: 'landTroopCapMult',
+        label: 'Landmass → Troop Rate / Cap',
+        min: 0.2,
+        max: 4.0,
+        step: 0.05,
+        format: 'mult',
+        description: 'How much troop capacity (and peak growth rate) acquired landmass grants.',
+      },
+      {
+        key: 'landGoldRateMult',
+        label: 'Landmass → Gold Rate',
+        min: 0.2,
+        max: 4.0,
+        step: 0.05,
+        format: 'mult',
+        description: 'How much gold income per second acquired landmass generates.',
+      },
+      {
+        key: 'goldRateMult',
+        label: 'Gold Rate Control',
+        min: 0.25,
+        max: 4.0,
+        step: 0.05,
+        format: 'mult',
+        description: 'Global multiplier on total gold income from land, buildings, and trade.',
+      },
+      {
+        key: 'baseTroopCap',
+        label: 'Base Starting Troop Cap',
+        min: 4_000,
+        max: 60_000,
+        step: 1_000,
+        format: 'gold',
+        description: 'Baseline levy capacity before conquered land and castles are added.',
+      },
+      {
+        key: 'baseGoldRate',
+        label: 'Base Passive Gold / s',
+        min: 200,
+        max: 5_000,
+        step: 100,
+        format: 'per_sec',
+        description: 'Baseline gold income per second before land, markets, and harbors.',
+      },
+    ],
+  },
+  {
+    id: 'buildings',
+    title: 'Holdings & Structures',
+    subtitle: 'Tune how strongly Castles/Holdfasts, Markets/Smithies, Harbors, and Training Yards boost your realm.',
+    sliders: [
+      {
+        key: 'cityTroopCapBonus',
+        label: 'City → Troop Cap Bonus',
+        fantasyLabel: 'Castle / Holdfast → Troop Cap',
+        min: 4_000,
+        max: 80_000,
+        step: 1_000,
+        format: 'gold',
+        description: 'Extra troop cap (raising growth headroom) per Castle / Holdfast level.',
+      },
+      {
+        key: 'factoryGoldBonus',
+        label: 'Factory → Gold / s',
+        fantasyLabel: 'Market / Smithy → Gold / s',
+        min: 500,
+        max: 12_000,
+        step: 250,
+        format: 'per_sec',
+        description: 'Gold income per second gained from each Market / Smithy level.',
+      },
+      {
+        key: 'portGoldBonus',
+        label: 'Port → Gold / s',
+        fantasyLabel: 'Harbor / Shipyard → Gold / s',
+        min: 300,
+        max: 8_000,
+        step: 100,
+        format: 'per_sec',
+        description: 'Gold income per second gained from each Harbor / Port level.',
+      },
+      {
+        key: 'barracksTroopRateBonus',
+        label: 'Barracks → Troop Rate / s',
+        fantasyLabel: 'Training Yard → Troop Rate / s',
+        min: 20,
+        max: 400,
+        step: 10,
+        format: 'per_sec',
+        description: 'Bonus recruitment speed per second from each Training Yard / Barracks level.',
+      },
+    ],
+  },
+  {
+    id: 'emergency',
+    title: 'Emergency Reinforcement (+X% Troops)',
+    subtitle: 'Full control over the instant reinforcement button cooldown, scaling, cost escalation, and troop amount.',
+    sliders: [
+      {
+        key: 'emergencyBaseCooldownSec',
+        label: 'Direct Cooldown Period',
+        min: 5,
+        max: 120,
+        step: 1,
+        format: 'sec',
+        description: 'Initial cooldown time (in seconds) right after using emergency troops.',
+      },
+      {
+        key: 'emergencyCooldownStepSec',
+        label: 'Cooldown Increase per Use',
+        min: 0,
+        max: 60,
+        step: 1,
+        format: 'plus_sec',
+        description: 'Extra seconds added to the cooldown each subsequent time you use it.',
+      },
+      {
+        key: 'emergencyCostIncreasePct',
+        label: 'Cost Increase per Use (%)',
+        min: 0,
+        max: 100,
+        step: 5,
+        format: 'plus_pct',
+        description: 'Percentage by which the gold cost compounds each time you use it.',
+      },
+      {
+        key: 'emergencyTroopsPct',
+        label: 'Troops Supplied (%)',
+        min: 5,
+        max: 60,
+        step: 1,
+        format: 'pct',
+        description: 'Percent of your maximum troop capacity supplied on each activation.',
+      },
+      {
+        key: 'emergencyBaseCost',
+        label: 'Starting Gold Cost',
+        min: 20_000,
+        max: 400_000,
+        step: 5_000,
+        format: 'gold',
+        description: 'Gold cost of the very first emergency reinforcement activation.',
+      },
+    ],
+  },
+];
+
+export function sanitizeEconomyTuning(raw?: Partial<EconomyTuningConfig> | null): EconomyTuningConfig {
+  const clamp = (val: unknown, min: number, max: number, fallback: number): number =>
+    typeof val === 'number' && Number.isFinite(val) ? Math.max(min, Math.min(max, val)) : fallback;
+  const r = raw ?? {};
+  return {
+    troopRateMult: clamp(r.troopRateMult, 0.25, 4.0, DEFAULT_ECONOMY_TUNING.troopRateMult),
+    goldRateMult: clamp(r.goldRateMult, 0.25, 4.0, DEFAULT_ECONOMY_TUNING.goldRateMult),
+    landTroopCapMult: clamp(r.landTroopCapMult, 0.2, 4.0, DEFAULT_ECONOMY_TUNING.landTroopCapMult),
+    landGoldRateMult: clamp(r.landGoldRateMult, 0.2, 4.0, DEFAULT_ECONOMY_TUNING.landGoldRateMult),
+    baseTroopCap: Math.round(clamp(r.baseTroopCap, 4_000, 60_000, DEFAULT_ECONOMY_TUNING.baseTroopCap)),
+    baseGoldRate: Math.round(clamp(r.baseGoldRate, 200, 5_000, DEFAULT_ECONOMY_TUNING.baseGoldRate)),
+    cityTroopCapBonus: Math.round(clamp(r.cityTroopCapBonus, 4_000, 80_000, DEFAULT_ECONOMY_TUNING.cityTroopCapBonus)),
+    factoryGoldBonus: Math.round(clamp(r.factoryGoldBonus, 500, 12_000, DEFAULT_ECONOMY_TUNING.factoryGoldBonus)),
+    portGoldBonus: Math.round(clamp(r.portGoldBonus, 300, 8_000, DEFAULT_ECONOMY_TUNING.portGoldBonus)),
+    barracksTroopRateBonus: Math.round(
+      clamp(r.barracksTroopRateBonus, 20, 400, DEFAULT_ECONOMY_TUNING.barracksTroopRateBonus)
+    ),
+    emergencyBaseCooldownSec: Math.round(
+      clamp(r.emergencyBaseCooldownSec, 5, 120, DEFAULT_ECONOMY_TUNING.emergencyBaseCooldownSec)
+    ),
+    emergencyCooldownStepSec: Math.round(
+      clamp(r.emergencyCooldownStepSec, 0, 60, DEFAULT_ECONOMY_TUNING.emergencyCooldownStepSec)
+    ),
+    emergencyCostIncreasePct: Math.round(
+      clamp(r.emergencyCostIncreasePct, 0, 100, DEFAULT_ECONOMY_TUNING.emergencyCostIncreasePct)
+    ),
+    emergencyTroopsPct: Math.round(clamp(r.emergencyTroopsPct, 5, 60, DEFAULT_ECONOMY_TUNING.emergencyTroopsPct)),
+    emergencyBaseCost: Math.round(clamp(r.emergencyBaseCost, 20_000, 400_000, DEFAULT_ECONOMY_TUNING.emergencyBaseCost)),
+  };
+}
+
 

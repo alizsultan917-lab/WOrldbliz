@@ -493,7 +493,7 @@ function testClassicAdvancedIsolation(): void {
   classic.protectionRemaining = 0;
   adv.protectionRemaining = 0;
 
-  // Give nations 1 and 2 an active shared border in the Advanced instance to verify live forecast execution & caching
+  // Give nations 1 and 2 an active shared border in the Advanced instance
   const { a, b } = setupTwoBorderingNations(adv, 1.0);
   a.isPlayer = false;
   b.isPlayer = false;
@@ -503,7 +503,7 @@ function testClassicAdvancedIsolation(): void {
   b.troops = 6000;
 
   const dt = 1 / 60;
-  for (let i = 0; i < 60 * 10; i++) {
+  for (let i = 0; i < 60 * 5; i++) {
     classic.step(dt);
     adv.step(dt);
   }
@@ -512,16 +512,41 @@ function testClassicAdvancedIsolation(): void {
     classic.getAdvancedAIStats() === null && classic.getAdvancedAISummary(1) === null,
     'Classic mode never initializes or writes Advanced AI state'
   );
+  // Early game (> 15 major powers) runs Tier 1 Lightweight AI cleanly
+  assert(
+    adv.getActiveTier2Count() === 0 && adv.getLightweightAIMetrics().evalCount > 0,
+    `Early game uses Tier 1 Lightweight AI before threshold (lwEvals=${adv.getLightweightAIMetrics().evalCount})`
+  );
+
+  // Simulate late-game consolidation to 10 major powers (<= threshold 15), keeping a & b alive
+  adv.isSpectating = true;
+  const internalAdv = adv as unknown as { eliminateNation: (id: number, killerId: number) => void };
+  const sorted = adv.nations
+    .filter((n) => n.alive && n.id !== a.id && n.id !== b.id && !n.isPlayer)
+    .sort((x, y) => y.pixels - x.pixels);
+  for (let i = 7; i < sorted.length; i++) {
+    internalAdv.eliminateNation(sorted[i].id, a.id);
+  }
+  a.troops = Math.max(a.troops, 14000);
+  b.troops = Math.max(b.troops, 7000);
+
+  for (let i = 0; i < 60 * 6; i++) {
+    adv.step(dt);
+  }
+
   const advStats = adv.getAdvancedAIStats();
   assert(
-    advStats !== null && advStats.forecastsRun > 0 && adv.getAdvancedAISummary(1) !== null,
-    `Advanced mode populates per-nation summary & executes forecasts (forecastsRun=${advStats?.forecastsRun}, hits=${advStats?.forecastCacheHits})`
+    adv.getActiveTier2Count() > 0 &&
+      advStats !== null &&
+      advStats.forecastsRun > 0 &&
+      adv.getAdvancedAISummary(a.id) !== null,
+    `Late-game major powers activate Tier 2 & execute forecasts (tier2=${adv.getActiveTier2Count()}, forecastsRun=${advStats?.forecastsRun}, hits=${advStats?.forecastCacheHits})`
   );
 
   // Verify Classic determinism regardless of running an Advanced sim alongside
   const classicRef = makeSim({ seed: 202, gameplayMode: 'classic' });
   classicRef.protectionRemaining = 0;
-  for (let i = 0; i < 60 * 10; i++) {
+  for (let i = 0; i < 60 * 5; i++) {
     classicRef.step(dt);
   }
   const samePixels = classic.nations.every((n, idx) => n.pixels === classicRef.nations[idx].pixels);

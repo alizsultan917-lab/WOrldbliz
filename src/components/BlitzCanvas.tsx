@@ -10,6 +10,19 @@ import {
   OWNER_SCORCHED,
 } from '../engine/blitzSim';
 import type { BoatUnit, EraId, FlagSpec, Landmark, PlacedBuilding } from '../types/blitz';
+import { FANTASY_MAPS } from '../data/fantasy/maps';
+import { FANTASY_BUILDING_LABELS } from '../data/fantasy/military';
+import {
+  buildDerivedGeoFields,
+  buildLandscapeLayer,
+  buildNaturalTerrainCanvas,
+  createLandscapeStampBank,
+  drawDriftingClouds,
+  drawLandscapeStamps,
+  drawOceanAnimations,
+  type LandscapeLayer,
+  type LandscapeStampBank,
+} from '../engine/mapLandscapes';
 
 export interface BlitzCanvasHandle {
   fitWorld: () => void;
@@ -23,6 +36,8 @@ interface BlitzCanvasProps {
   onSelectNation?: (nationId: number) => void;
   onRightClickNation?: (nationId: number, x: number, y: number) => void;
   onActionTaken?: () => void;
+  dragonStrikeActiveId?: string | null;
+  onDragonStrikeTarget?: (dragonId: string, x: number, y: number, targetNationId?: number) => void;
 }
 
 interface ScreenRect {
@@ -90,32 +105,6 @@ function drawFlag(ctx: CanvasRenderingContext2D, flag: FlagSpec, cx: number, cy:
   ctx.lineWidth = 0.85;
   ctx.strokeRect(0, 0, w, h);
   ctx.restore();
-}
-
-/**
- * Crisp terrain color palette with subtle checkerboard micro-relief
- * closely matching the reference Blitz atlas screenshots.
- */
-function terrainRgb(t: number, x: number, y: number): [number, number, number] {
-  const checker = ((x + y) & 1) === 0 ? 3 : -3;
-  switch (t) {
-    case 0:
-      return [15, 40, 76]; // deep ocean
-    case 1:
-      return [206 + checker, 188 + checker, 132 + checker]; // warm tan plains
-    case 2:
-      return [140 + checker, 168 + checker, 96 + checker]; // lush green meadow
-    case 3:
-      return [218 + checker, 198 + checker, 138 + checker]; // sandy desert / outback
-    case 4:
-      return [126 + checker, 138 + checker, 86 + checker]; // olive hills
-    case 5:
-      return [154 + checker, 147 + checker, 136 + checker]; // stone mountains
-    case 6:
-      return [208 + checker, 220 + checker, 226 + checker]; // tundra/snow
-    default:
-      return [160 + checker, 175 + checker, 118 + checker];
-  }
 }
 
 const BUILDING_LABELS: Record<string, string> = {
@@ -635,18 +624,26 @@ function drawShipSprite(
   ctx.restore();
 }
 
-export const BlitzCanvas = React.forwardRef<BlitzCanvasHandle, BlitzCanvasProps>(function BlitzCanvas(
-  { sim, onViewportChange, onSelectNation, onRightClickNation, onActionTaken },
-  ref
-) {
+export const BlitzCanvas = React.memo(
+  React.forwardRef<BlitzCanvasHandle, BlitzCanvasProps>(function BlitzCanvas(
+    { sim, onViewportChange, onSelectNation, onRightClickNation, onActionTaken, dragonStrikeActiveId, onDragonStrikeTarget },
+    ref
+  ) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const offRef = useRef<HTMLCanvasElement | null>(null);
-  const imgDataRef = useRef<ImageData | null>(null);
+  const terrainCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const terrainMapRef = useRef<BlitzSimulation['map'] | null>(null);
+  const politicalCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const politicalImgDataRef = useRef<ImageData | null>(null);
   const camRef = useRef({ x: 0, y: 0, zoom: 1.5 });
   const dragRef = useRef({ active: false, moved: false, sx: 0, sy: 0, cx: 0, cy: 0 });
   const hoverPxRef = useRef<{ x: number; y: number } | null>(null);
   const lastSimRef = useRef<BlitzSimulation | null>(null);
+  const stampBankRef = useRef<LandscapeStampBank | null>(null);
+  const landscapeRef = useRef<LandscapeLayer | null>(null);
+  const reducedMotionRef = useRef(false);
+  const dragonStrikeRef = useRef<string | null>(null);
+  dragonStrikeRef.current = dragonStrikeActiveId ?? null;
 
   const notifyViewport = useCallback(() => {
     const c = containerRef.current;
@@ -694,13 +691,14 @@ export const BlitzCanvas = React.forwardRef<BlitzCanvasHandle, BlitzCanvasProps>
       const cx = c.clientWidth / 2;
       const cy = c.clientHeight / 2;
       const cam = camRef.current;
-      const nz = Math.max(0.5, Math.min(14, cam.zoom * factor));
+      const maxZoom = sim.fantasy ? 28 : 14;
+      const nz = Math.max(0.5, Math.min(maxZoom, cam.zoom * factor));
       const wx = (cx - cam.x) / cam.zoom;
       const wy = (cy - cam.y) / cam.zoom;
       camRef.current = { zoom: nz, x: cx - wx * nz, y: cy - wy * nz };
       notifyViewport();
     },
-    [notifyViewport]
+    [notifyViewport, sim]
   );
 
   useImperativeHandle(ref, () => ({ fitWorld, focusPoint, zoomBy }));
@@ -709,70 +707,28 @@ export const BlitzCanvas = React.forwardRef<BlitzCanvasHandle, BlitzCanvasProps>
     (idx: number, data: Uint8ClampedArray) => {
       const { width, height, terrain } = sim.map;
       const o = idx * 4;
-      const x = idx % width;
-      const y = (idx / width) | 0;
-      const t = terrain[idx];
-
-      if (t === 0) {
-        // Clean 4-step coastal shallow-water glow blending smoothly into #16365f deep navy ocean
-        const d = sim.map.coastDist[idx];
-        if (d <= 1) {
-          data[o] = 86;
-          data[o + 1] = 152;
-          data[o + 2] = 188;
-        } else if (d === 2) {
-          data[o] = 58;
-          data[o + 1] = 118;
-          data[o + 2] = 158;
-        } else if (d === 3) {
-          data[o] = 38;
-          data[o + 1] = 86;
-          data[o + 2] = 128;
-        } else if (d === 4) {
-          data[o] = 27;
-          data[o + 1] = 65;
-          data[o + 2] = 106;
-        } else {
-          data[o] = 22;
-          data[o + 1] = 54;
-          data[o + 2] = 95; // #16365f
-        }
-        data[o + 3] = 255;
+      if (terrain[idx] === 0) {
+        data[o + 3] = 0;
         return;
       }
 
       const owner = sim.ownerGrid[idx];
-      const base = terrainRgb(t, x, y);
-
-      // Subtle 1-cell coastal land shading on land cells directly touching water (4-directional)
-      const touchesWater =
-        (x > 0 && terrain[idx - 1] === 0) ||
-        (x < width - 1 && terrain[idx + 1] === 0) ||
-        (y > 0 && terrain[idx - width] === 0) ||
-        (y < height - 1 && terrain[idx + width] === 0);
+      if (owner === OWNER_FREE || owner === OWNER_OCEAN) {
+        // Transparent over unclaimed land so pure natural terrain & illustrated landscapes shine through!
+        data[o + 3] = 0;
+        return;
+      }
 
       if (owner === OWNER_SCORCHED) {
-        data[o] = 74;
-        data[o + 1] = 70;
-        data[o + 2] = 68;
-        data[o + 3] = 255;
+        data[o] = 58;
+        data[o + 1] = 52;
+        data[o + 2] = 50;
+        data[o + 3] = 220;
         return;
       }
 
-      if (owner === OWNER_FREE || owner === OWNER_OCEAN) {
-        if (touchesWater) {
-          data[o] = Math.max(0, (base[0] * 0.89 + 10) | 0);
-          data[o + 1] = Math.max(0, (base[1] * 0.87 + 6) | 0);
-          data[o + 2] = Math.max(0, (base[2] * 0.81) | 0);
-        } else {
-          data[o] = base[0];
-          data[o + 1] = base[1];
-          data[o + 2] = base[2];
-        }
-        data[o + 3] = 255;
-        return;
-      }
-
+      const x = idx % width;
+      const y = (idx / width) | 0;
       // Strictly 1-cell 4-directional border check (up, down, left, right)
       const isBorder =
         (x > 0 && sim.ownerGrid[idx - 1] !== owner) ||
@@ -782,15 +738,18 @@ export const BlitzCanvas = React.forwardRef<BlitzCanvasHandle, BlitzCanvasProps>
 
       if (owner >= 0) {
         const n = sim.nations[owner];
-        if (!n) return;
+        if (!n) {
+          data[o + 3] = 0;
+          return;
+        }
         if (isBorder) {
           if (n.isPlayer) {
-            // Pure white (#FFFFFF) 1px player outline
+            // Pure white (#FFFFFF) 100%-opaque 1px player outline ABOVE all terrain/landscapes
             data[o] = 255;
             data[o + 1] = 255;
             data[o + 2] = 255;
           } else {
-            // 35% darker shade of the territory's own fill color
+            // Rich darkened border outline ABOVE all terrain/landscapes
             const shade = BLITZ_GROWTH_CONFIG.enemyBorderShade;
             data[o] = (n.colorRgb[0] * shade) | 0;
             data[o + 1] = (n.colorRgb[1] * shade) | 0;
@@ -799,31 +758,32 @@ export const BlitzCanvas = React.forwardRef<BlitzCanvasHandle, BlitzCanvasProps>
           data[o + 3] = 255;
           return;
         }
-        // Subtle terrain-blended flat fill for crisp pixel polish
-        const a = n.isPlayer ? 0.82 : 0.76;
-        data[o] = (base[0] * (1 - a) + n.colorRgb[0] * a) | 0;
-        data[o + 1] = (base[1] * (1 - a) + n.colorRgb[1] * a) | 0;
-        data[o + 2] = (base[2] * (1 - a) + n.colorRgb[2] * a) | 0;
-        data[o + 3] = 255;
+        // Dominant semi-transparent political fill letting natural mountain relief & forest canopies show beneath
+        data[o] = n.colorRgb[0];
+        data[o + 1] = n.colorRgb[1];
+        data[o + 2] = n.colorRgb[2];
+        data[o + 3] = n.isPlayer ? 174 : 162;
         return;
       }
 
-      // Neutral tribe (38% darker outline of tribe fill)
+      // Neutral tribe (opaque darkened outline + translucent interior over landscape)
       const tid = decodeTribeId(owner);
       const tribe = sim.tribes[tid];
       if (tribe) {
         const rgb = hexToRgb(tribe.color);
         if (isBorder) {
-          data[o] = (rgb[0] * 0.62) | 0;
-          data[o + 1] = (rgb[1] * 0.62) | 0;
-          data[o + 2] = (rgb[2] * 0.62) | 0;
+          data[o] = (rgb[0] * 0.58) | 0;
+          data[o + 1] = (rgb[1] * 0.58) | 0;
+          data[o + 2] = (rgb[2] * 0.58) | 0;
           data[o + 3] = 255;
           return;
         }
-        data[o] = (base[0] * 0.18 + rgb[0] * 0.82) | 0;
-        data[o + 1] = (base[1] * 0.18 + rgb[1] * 0.82) | 0;
-        data[o + 2] = (base[2] * 0.18 + rgb[2] * 0.82) | 0;
-        data[o + 3] = 255;
+        data[o] = rgb[0];
+        data[o + 1] = rgb[1];
+        data[o + 2] = rgb[2];
+        data[o + 3] = 164;
+      } else {
+        data[o + 3] = 0;
       }
     },
     [sim]
@@ -838,54 +798,99 @@ export const BlitzCanvas = React.forwardRef<BlitzCanvasHandle, BlitzCanvasProps>
       const container = containerRef.current;
       if (canvas && container) {
         const { width, height } = sim.map;
-        if (!offRef.current || offRef.current.width !== width || offRef.current.height !== height || lastSimRef.current !== sim) {
-          const off = document.createElement('canvas');
-          off.width = width;
-          off.height = height;
-          offRef.current = off;
-          imgDataRef.current = off.getContext('2d')!.createImageData(width, height);
+        if (
+          !politicalCanvasRef.current ||
+          politicalCanvasRef.current.width !== width ||
+          politicalCanvasRef.current.height !== height ||
+          lastSimRef.current !== sim
+        ) {
+          const pCanvas = document.createElement('canvas');
+          pCanvas.width = width;
+          pCanvas.height = height;
+          politicalCanvasRef.current = pCanvas;
+          politicalImgDataRef.current = pCanvas.getContext('2d')!.createImageData(width, height);
           lastSimRef.current = sim;
           sim.dirtyFull = true;
         }
+        const needTerrain = !terrainCanvasRef.current || terrainMapRef.current !== sim.map;
+        const needLandscape = !landscapeRef.current || landscapeRef.current.mapRef !== sim.map;
+        if (needTerrain || needLandscape) {
+          const sharedGeo = buildDerivedGeoFields(sim.map);
+          if (needTerrain) {
+            terrainCanvasRef.current = buildNaturalTerrainCanvas(sim.map, sharedGeo);
+            terrainMapRef.current = sim.map;
+          }
+          if (needLandscape) {
+            landscapeRef.current = buildLandscapeLayer(sim.map, sharedGeo);
+          }
+        }
+        if (!stampBankRef.current) {
+          stampBankRef.current = createLandscapeStampBank();
+          reducedMotionRef.current =
+            typeof window !== 'undefined' &&
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        }
 
-        const offCtx = offRef.current.getContext('2d')!;
-        const imgData = imgDataRef.current!;
+        const polCtx = politicalCanvasRef.current.getContext('2d')!;
+        const imgData = politicalImgDataRef.current!;
 
         if (sim.dirtyFull) {
           const total = width * height;
           for (let i = 0; i < total; i++) paintPixel(i, imgData.data);
-          offCtx.putImageData(imgData, 0, 0);
+          polCtx.putImageData(imgData, 0, 0);
           sim.dirtyFull = false;
+          for (let i = 0; i < sim.dirtyChunkCount; i++) {
+            sim.dirtyChunkFlags[sim.dirtyChunkQueue[i]] = 0;
+          }
+          sim.dirtyChunkCount = 0;
           sim.dirtyPixels.length = 0;
-        } else if (sim.dirtyPixels.length > 0) {
-          // Dirty bounding-box upload -> silky 60 FPS even on 1480x760 Huge maps!
+        } else if (sim.dirtyPixels.length > 0 || sim.dirtyChunkCount > 0) {
+          // Chunked per-region dirty uploads (128x128 chunks clamped to exact dirty bounds):
+          // eliminates 12-21MB full-map bbox stalls on simultaneous fronts & nation eliminations!
           const dirty = sim.dirtyPixels;
-          let minX = width;
-          let minY = height;
-          let maxX = 0;
-          let maxY = 0;
-          const total = width * height;
+          const data = imgData.data;
           for (let i = 0; i < dirty.length; i++) {
             const p = dirty[i];
             const px = p % width;
             const py = (p / width) | 0;
-            if (px < minX) minX = px;
-            if (px > maxX) maxX = px;
-            if (py < minY) minY = py;
-            if (py > maxY) maxY = py;
-            paintPixel(p, imgData.data);
-            if (px > 0) paintPixel(p - 1, imgData.data);
-            if (px < width - 1) paintPixel(p + 1, imgData.data);
-            if (py > 0) paintPixel(p - width, imgData.data);
-            if (py < height - 1) paintPixel(p + width, imgData.data);
+            paintPixel(p, data);
+            if (px > 0) paintPixel(p - 1, data);
+            if (px < width - 1) paintPixel(p + 1, data);
+            if (py > 0) paintPixel(p - width, data);
+            if (py < height - 1) paintPixel(p + width, data);
           }
-          const rx = Math.max(0, minX - 1);
-          const ry = Math.max(0, minY - 1);
-          const rw = Math.min(width - rx, maxX - minX + 3);
-          const rh = Math.min(height - ry, maxY - minY + 3);
-          if (rw > 0 && rh > 0 && total > 0) {
-            offCtx.putImageData(imgData, 0, 0, rx, ry, rw, rh);
+          const cCount = sim.dirtyChunkCount;
+          const cQueue = sim.dirtyChunkQueue;
+          const cFlags = sim.dirtyChunkFlags;
+          const cMinX = sim.dirtyChunkMinX;
+          const cMaxX = sim.dirtyChunkMaxX;
+          const cMinY = sim.dirtyChunkMinY;
+          const cMaxY = sim.dirtyChunkMaxY;
+          for (let i = 0; i < cCount; i++) {
+            const cIdx = cQueue[i];
+            const flag = cFlags[cIdx];
+            if (flag === 0) continue;
+            const rx = cMinX[cIdx];
+            const ry = cMinY[cIdx];
+            const maxX = cMaxX[cIdx];
+            const maxY = cMaxY[cIdx];
+            if (flag === 2) {
+              for (let y = ry; y <= maxY; y++) {
+                const row = y * width;
+                for (let x = rx; x <= maxX; x++) {
+                  paintPixel(row + x, data);
+                }
+              }
+            }
+            const rw = maxX - rx + 1;
+            const rh = maxY - ry + 1;
+            if (rw > 0 && rh > 0) {
+              polCtx.putImageData(imgData, 0, 0, rx, ry, rw, rh);
+            }
+            cFlags[cIdx] = 0;
           }
+          sim.dirtyChunkCount = 0;
           dirty.length = 0;
         }
 
@@ -909,12 +914,44 @@ export const BlitzCanvas = React.forwardRef<BlitzCanvasHandle, BlitzCanvasProps>
         const { x: camX, y: camY, zoom } = camRef.current;
         const toScreen = (wx: number, wy: number): [number, number] => [camX + wx * zoom, camY + wy * zoom];
 
-        // 1. Crisp 1.5x map layer (smooth anti-moiré when zoomed far out, pixel-sharp close in)
         ctx.save();
         ctx.translate(camX, camY);
         ctx.scale(zoom, zoom);
-        ctx.imageSmoothingEnabled = zoom < 0.72;
-        ctx.drawImage(offRef.current, 0, 0);
+
+        // 1. Pre-baked painterly hillshaded natural terrain & ocean bathymetry
+        ctx.imageSmoothingEnabled = true;
+        if (terrainCanvasRef.current) {
+          ctx.drawImage(terrainCanvasRef.current, 0, 0);
+        }
+
+        // 2. Calm living ocean swells, sunlit glints, shoreline foam & compass rose (strictly in water!)
+        const stampBank = stampBankRef.current;
+        const landscapeLayer = landscapeRef.current;
+        if (stampBank && landscapeLayer) {
+          const minWX = -camX / zoom;
+          const minWY = -camY / zoom;
+          const maxWX = minWX + cw / zoom;
+          const maxWY = minWY + ch / zoom;
+          drawOceanAnimations(
+            ctx,
+            landscapeLayer,
+            stampBank,
+            minWX,
+            minWY,
+            maxWX,
+            maxWY,
+            zoom,
+            nowMs,
+            reducedMotionRef.current
+          );
+          // 3. Zoom-adaptive connected mountain ranges, forest canopies, nested trees & biome landforms
+          //    Drawn BENEATH the political ownership layer!
+          drawLandscapeStamps(ctx, landscapeLayer, stampBank, minWX, minWY, maxWX, maxWY, zoom);
+        }
+
+        // 4. Dynamic Political Ownership Colors & 100%-Opaque Crisp 1px National/Player/Tribe Borders
+        ctx.imageSmoothingEnabled = zoom < 0.65;
+        ctx.drawImage(politicalCanvasRef.current, 0, 0);
         ctx.imageSmoothingEnabled = true;
 
         // 1b. Live frontier shimmer trails shaped by the active Expansion Design
@@ -1039,6 +1076,11 @@ export const BlitzCanvas = React.forwardRef<BlitzCanvasHandle, BlitzCanvasProps>
           ctx.arc(fx.x, fx.y, fx.radius * t, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
+        }
+
+        // Ultra-subtle slow-drifting cloud wisps (fades out when zoomed close into combat)
+        if (stampBankRef.current && landscapeRef.current) {
+          drawDriftingClouds(ctx, landscapeRef.current, stampBankRef.current, zoom, nowMs, reducedMotionRef.current);
         }
 
         // Live Building & Weapon Radius Rings (matches actual gameplay radii 1:1!)
@@ -1404,31 +1446,75 @@ export const BlitzCanvas = React.forwardRef<BlitzCanvasHandle, BlitzCanvasProps>
           }
           placedRects.push(rect);
 
-          // Draw mini vector flag (+ tiny golden crown pip for Superpowers, violet spark for Rising underdogs)
-          drawFlag(ctx, n.flag, sx, sy - fs * 0.68 - fh * 0.55, fw, fh);
-          if (n.isSuperpower || n.ambitionTier === 'rising') {
+          // Draw mini vector flag (Classic) OR heraldic shield crest (Fantasy)
+          if (sim.fantasy) {
+            const fState = sim.fantasy.getHouseState(n.id);
+            const sx0 = sx - fw * 0.45;
+            const sy0 = sy - fs * 0.68 - fh * 1.1;
+            const sw = fw * 0.9;
+            const sh = fh * 1.15;
             ctx.save();
-            ctx.fillStyle = n.isSuperpower ? '#F3C63F' : '#C084FC';
-            ctx.strokeStyle = '#0B172A';
-            ctx.lineWidth = 1.1;
-            const cy = sy - fs * 0.68 - fh - 3.5;
             ctx.beginPath();
-            ctx.moveTo(sx - 4.5, cy + 2);
-            ctx.lineTo(sx - 3.2, cy - 2.5);
-            ctx.lineTo(sx, cy - 0.3);
-            ctx.lineTo(sx + 3.2, cy - 2.5);
-            ctx.lineTo(sx + 4.5, cy + 2);
+            ctx.moveTo(sx0, sy0);
+            ctx.lineTo(sx0 + sw, sy0);
+            ctx.lineTo(sx0 + sw, sy0 + sh * 0.58);
+            ctx.lineTo(sx, sy0 + sh);
+            ctx.lineTo(sx0, sy0 + sh * 0.58);
             ctx.closePath();
+            ctx.fillStyle = n.color;
             ctx.fill();
+            ctx.strokeStyle = fState?.isIronThroneHolder ? '#FDE047' : 'rgba(15,23,42,0.9)';
+            ctx.lineWidth = fState?.isIronThroneHolder ? 1.8 : 1.0;
             ctx.stroke();
+            ctx.fillStyle = 'rgba(255,255,255,0.9)';
+            ctx.font = `800 ${Math.max(5.5, sh * 0.48)}px "Cinzel", serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(n.code.slice(0, 2), sx, sy0 + sh * 0.42);
             ctx.restore();
+            if (fState?.isIronThroneHolder) {
+              ctx.save();
+              ctx.fillStyle = '#F3C63F';
+              ctx.strokeStyle = '#0B172A';
+              ctx.lineWidth = 1.1;
+              const cy = sy0 - 3.5;
+              ctx.beginPath();
+              ctx.moveTo(sx - 5, cy + 2);
+              ctx.lineTo(sx - 3.5, cy - 3);
+              ctx.lineTo(sx, cy - 0.5);
+              ctx.lineTo(sx + 3.5, cy - 3);
+              ctx.lineTo(sx + 5, cy + 2);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              ctx.restore();
+            }
+          } else {
+            drawFlag(ctx, n.flag, sx, sy - fs * 0.68 - fh * 0.55, fw, fh);
+            if (n.isSuperpower || n.ambitionTier === 'rising') {
+              ctx.save();
+              ctx.fillStyle = n.isSuperpower ? '#F3C63F' : '#C084FC';
+              ctx.strokeStyle = '#0B172A';
+              ctx.lineWidth = 1.1;
+              const cy = sy - fs * 0.68 - fh - 3.5;
+              ctx.beginPath();
+              ctx.moveTo(sx - 4.5, cy + 2);
+              ctx.lineTo(sx - 3.2, cy - 2.5);
+              ctx.lineTo(sx, cy - 0.3);
+              ctx.lineTo(sx + 3.2, cy - 2.5);
+              ctx.lineTo(sx + 4.5, cy + 2);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              ctx.restore();
+            }
           }
 
           const isAlly = sim.getPlayer().allies.includes(n.id);
 
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.font = `800 ${fs}px "Manrope", sans-serif`;
+          ctx.font = sim.fantasy ? `700 ${fs}px "Cinzel", serif` : `800 ${fs}px "Manrope", sans-serif`;
           ctx.strokeStyle = 'rgba(6, 12, 24, 0.92)';
           ctx.lineWidth = Math.max(2.6, fs * 0.28);
           ctx.strokeText(n.name, sx, sy);
@@ -1446,12 +1532,13 @@ export const BlitzCanvas = React.forwardRef<BlitzCanvasHandle, BlitzCanvasProps>
         // Draw hovered building label only if it does not collide with a nation/landmark label
         if (hoveredBuilding) {
           const { b, sx, sy } = hoveredBuilding;
-          const label =
-            b.type === 'launchpad'
-              ? `Launch Pad · ${sim.getLaunchPadTierName(b.level)} (Lv${b.level})`
-              : b.type === 'sam'
-              ? `Air Def. L${b.level}${b.cooldown > 0 ? ` (${Math.ceil(b.cooldown)}s)` : ' (Ready)'}`
-              : `${BUILDING_LABELS[b.type] || b.type}${b.level > 1 ? ` L${b.level}` : ''}`;
+          const label = sim.fantasy
+            ? `${FANTASY_BUILDING_LABELS[b.type] || BUILDING_LABELS[b.type] || b.type}${b.level > 1 ? ` L${b.level}` : ''}`
+            : b.type === 'launchpad'
+            ? `Launch Pad · ${sim.getLaunchPadTierName(b.level)} (Lv${b.level})`
+            : b.type === 'sam'
+            ? `Air Def. L${b.level}${b.cooldown > 0 ? ` (${Math.ceil(b.cooldown)}s)` : ' (Ready)'}`
+            : `${BUILDING_LABELS[b.type] || b.type}${b.level > 1 ? ` L${b.level}` : ''}`;
           const fs = Math.min(11, Math.max(9.5, 8.2 + zoom * 0.32));
           ctx.font = `700 ${fs}px "Manrope", sans-serif`;
           const lw = ctx.measureText(label).width;
@@ -1471,13 +1558,16 @@ export const BlitzCanvas = React.forwardRef<BlitzCanvasHandle, BlitzCanvasProps>
           }
         }
 
-        // 8. Neutral Tribe Labels (strictly collision-checked so they never overlap nations!)
-        if (zoom >= 1.25) {
+        // 8. Neutral Tribe / Clan Labels (strictly collision-checked so they never overlap nations!)
+        const tribeLabelMinZoom = sim.fantasy ? 2.15 : 1.25;
+        if (zoom >= tribeLabelMinZoom) {
           for (const t of sim.tribes) {
             if (!t.alive) continue;
             const [sx, sy] = toScreen(t.x, t.y);
             if (sx < -40 || sy < -40 || sx > cw + 40 || sy > ch + 40) continue;
-            const fs = Math.max(9, Math.min(12, 7.5 + zoom * 1.1));
+            const fs = sim.fantasy
+              ? Math.max(8.5, Math.min(11.5, 7.2 + zoom * 0.55))
+              : Math.max(9, Math.min(12, 7.5 + zoom * 1.1));
             ctx.font = `700 ${fs}px "Manrope", sans-serif`;
             const w = Math.max(ctx.measureText(t.name).width, 28);
             const rect: ScreenRect = { x0: sx - w / 2, y0: sy - fs, x1: sx + w / 2, y1: sy + fs * 1.1 };
@@ -1530,6 +1620,265 @@ export const BlitzCanvas = React.forwardRef<BlitzCanvasHandle, BlitzCanvasProps>
           ctx.fillText(label, sx, byCenter + 0.5);
           ctx.restore();
         }
+
+        // 10. Fantasy Atlas Overlays (winter front, routes, castles/sieges, passes, region labels, dragons)
+        if (sim.fantasy) {
+          const f = sim.fantasy;
+          const layers = f.activeLayers;
+          const nowSec = performance.now() / 1000;
+
+          // Winter Frost Front creeping southward
+          if (layers.winter_threat && f.winterThreat.enabled && f.winterThreat.phase >= 1) {
+            const [, wy] = toScreen(0, f.winterThreat.winterFrontYNorm * sim.map.height);
+            const [lx] = toScreen(0, 0);
+            const [rx] = toScreen(sim.map.width, 0);
+            const [ty] = toScreen(0, 0);
+            const frostGrad = ctx.createLinearGradient(0, Math.min(ty, wy - 120), 0, wy + 28);
+            frostGrad.addColorStop(0, 'rgba(186, 230, 253, 0.24)');
+            frostGrad.addColorStop(0.75, 'rgba(125, 211, 252, 0.14)');
+            frostGrad.addColorStop(1, 'rgba(56, 189, 248, 0.0)');
+            ctx.save();
+            ctx.fillStyle = frostGrad;
+            ctx.fillRect(lx, Math.max(0, ty), rx - lx, Math.max(0, wy + 28 - Math.max(0, ty)));
+            ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
+            ctx.setLineDash([8, 6]);
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(lx, wy);
+            ctx.lineTo(rx, wy);
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // Trade & Smuggling route lines
+          if (layers.trade) {
+            ctx.save();
+            for (const tr of f.tradeRoutes) {
+              const fromH = f.holdingByDefId.get(tr.fromHoldingId);
+              const toH = f.holdingByDefId.get(tr.toHoldingId);
+              if (!fromH || !toH) continue;
+              const [x1, y1] = toScreen(fromH.x, fromH.y);
+              const [x2, y2] = toScreen(toH.x, toH.y);
+              ctx.strokeStyle = tr.blockaded ? 'rgba(248, 113, 113, 0.55)' : 'rgba(251, 191, 36, 0.45)';
+              ctx.lineWidth = tr.blockaded ? 1.2 : 1.5;
+              ctx.setLineDash(tr.blockaded ? [4, 4] : []);
+              ctx.beginPath();
+              ctx.moveTo(x1, y1);
+              ctx.quadraticCurveTo((x1 + x2) / 2, (y1 + y2) / 2 - 14, x2, y2);
+              ctx.stroke();
+            }
+            for (const sm of f.smugglingRoutes) {
+              if (!sm.active) continue;
+              const fromH = f.holdingByDefId.get(sm.originHoldingId);
+              const toH = f.holdingByDefId.get(sm.targetHoldingId);
+              if (!fromH || !toH) continue;
+              const [x1, y1] = toScreen(fromH.x, fromH.y);
+              const [x2, y2] = toScreen(toH.x, toH.y);
+              ctx.strokeStyle = 'rgba(192, 132, 252, 0.72)';
+              ctx.lineWidth = 1.6;
+              ctx.setLineDash([5, 5]);
+              ctx.beginPath();
+              ctx.moveTo(x1, y1);
+              ctx.lineTo(x2, y2);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+
+          // Diplomatic alliance web
+          if (layers.diplomacy) {
+            ctx.save();
+            ctx.lineWidth = 1.4;
+            for (const n of sim.nations) {
+              if (!n.alive) continue;
+              for (const allyId of n.allies) {
+                if (allyId <= n.id) continue;
+                const other = sim.nations[allyId];
+                if (!other || !other.alive) continue;
+                const [x1, y1] = toScreen(n.x, n.y);
+                const [x2, y2] = toScreen(other.x, other.y);
+                ctx.strokeStyle = 'rgba(74, 222, 128, 0.5)';
+                ctx.beginPath();
+                ctx.moveTo(x1, y1);
+                ctx.lineTo(x2, y2);
+                ctx.stroke();
+              }
+            }
+            ctx.restore();
+          }
+
+          // Supply efficiency indicator rings on houses
+          if (layers.supply) {
+            ctx.save();
+            for (const n of sim.nations) {
+              if (!n.alive) continue;
+              const hs = f.getHouseState(n.id);
+              if (!hs) continue;
+              const [sx, sy] = toScreen(n.x, n.y);
+              const color = hs.supplyEfficiency >= 0.8 ? '#4ADE80' : hs.supplyEfficiency >= 0.6 ? '#FBBF24' : '#F87171';
+              ctx.strokeStyle = color;
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.arc(sx, sy, 14, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+
+          // Atlas region & sea labels
+          const meta = FANTASY_MAPS[f.config.mapId];
+          if (meta) {
+            ctx.save();
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            for (const rl of meta.regionLabels) {
+              const [sx, sy] = toScreen(rl.pos[0] * sim.map.width, rl.pos[1] * sim.map.height);
+              if (sx < -80 || sy < -30 || sx > cw + 80 || sy > ch + 30) continue;
+              if (rl.tier === 'sea') {
+                ctx.font = `italic 600 ${Math.max(9, Math.min(13, 8 + zoom * 1.1))}px "Cinzel", serif`;
+                ctx.fillStyle = 'rgba(186, 230, 253, 0.34)';
+                ctx.fillText(rl.name, sx, sy);
+              } else if (zoom < 2.4) {
+                const sz = rl.tier === 'continent' ? Math.max(10, Math.min(16, 9 + zoom * 1.5)) : Math.max(8, Math.min(12, 7.5 + zoom * 0.9));
+                ctx.font = `700 ${sz}px "Cinzel", serif`;
+                ctx.strokeStyle = 'rgba(10, 14, 24, 0.65)';
+                ctx.lineWidth = 2.4;
+                ctx.strokeText(rl.name, sx, sy);
+                ctx.fillStyle = 'rgba(245, 232, 199, 0.42)';
+                ctx.fillText(rl.name, sx, sy);
+              }
+            }
+            ctx.restore();
+          }
+
+          // Strategic pass diamond markers
+          if (layers.fortifications && zoom >= 0.9) {
+            ctx.save();
+            for (const p of f.resolvedPasses) {
+              const [sx, sy] = toScreen(p.x, p.y);
+              if (sx < -30 || sy < -30 || sx > cw + 30 || sy > ch + 30) continue;
+              ctx.fillStyle = p.kind === 'wall_gate' ? '#7DD3FC' : '#F5D08A';
+              ctx.strokeStyle = '#0F172A';
+              ctx.lineWidth = 1.2;
+              ctx.beginPath();
+              ctx.moveTo(sx, sy - 4.5);
+              ctx.lineTo(sx + 4.5, sy);
+              ctx.lineTo(sx, sy + 4.5);
+              ctx.lineTo(sx - 4.5, sy);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              if (zoom >= 1.55) {
+                ctx.font = '600 9px "Manrope", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'top';
+                ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+                ctx.lineWidth = 2.2;
+                ctx.strokeText(p.name, sx, sy + 6);
+                ctx.fillStyle = '#FDE68A';
+                ctx.fillText(p.name, sx, sy + 6);
+              }
+            }
+            ctx.restore();
+          }
+
+          // Castles & Holdings with active siege rings
+          if (layers.fortifications) {
+            ctx.save();
+            for (const hd of f.holdings) {
+              if (zoom < 1.0 && hd.tier < 4) continue;
+              const [sx, sy] = toScreen(hd.x, hd.y);
+              if (sx < -24 || sy < -24 || sx > cw + 24 || sy > ch + 24) continue;
+              const sz = hd.tier >= 5 ? 6.5 : hd.tier >= 4 ? 5.2 : 3.8;
+              if (hd.underSiege) {
+                const pulse = 0.5 + 0.5 * Math.sin(nowSec * 6);
+                ctx.strokeStyle = `rgba(239, 68, 68, ${0.55 + pulse * 0.4})`;
+                ctx.lineWidth = 2.2;
+                ctx.beginPath();
+                ctx.arc(sx, sy, sz + 5 + pulse * 3, 0, Math.PI * 2);
+                ctx.stroke();
+              }
+              // Keep square with battlements
+              ctx.fillStyle = hd.isWallGate ? '#BAE6FD' : hd.isDragonseat ? '#F97316' : '#F3C63F';
+              ctx.strokeStyle = '#111827';
+              ctx.lineWidth = 1.2;
+              ctx.fillRect(sx - sz, sy - sz, sz * 2, sz * 2);
+              ctx.strokeRect(sx - sz, sy - sz, sz * 2, sz * 2);
+              if (zoom >= 1.35 && hd.tier >= 3) {
+                ctx.font = '700 9px "Cinzel", serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'top';
+                ctx.strokeStyle = 'rgba(0,0,0,0.88)';
+                ctx.lineWidth = 2.4;
+                ctx.strokeText(hd.name, sx, sy + sz + 2.5);
+                ctx.fillStyle = hd.underSiege ? '#FCA5A5' : '#FEF3C7';
+                ctx.fillText(hd.name, sx, sy + sz + 2.5);
+              }
+            }
+            ctx.restore();
+          }
+
+          // Animated Dragons & Ice Wyrms
+          if (layers.dragons) {
+            for (const d of f.dragons) {
+              if (!d.alive) continue;
+              const [sx, sy] = toScreen(d.x, d.y);
+              if (sx < -40 || sy < -40 || sx > cw + 40 || sy > ch + 40) continue;
+              const angle = Math.atan2(d.targetY - d.y, d.targetX - d.x);
+              const flap = Math.sin(nowSec * 9 + d.age) * 0.25;
+              const scale = Math.max(0.75, Math.min(1.65, 0.72 + d.size * 0.34));
+              ctx.save();
+              ctx.translate(sx, sy);
+              ctx.rotate(angle);
+              ctx.scale(scale, scale);
+              // Glow aura
+              ctx.fillStyle = d.isIceWyrm ? 'rgba(56, 189, 248, 0.26)' : 'rgba(249, 115, 22, 0.26)';
+              ctx.beginPath();
+              ctx.arc(0, 0, 14, 0, Math.PI * 2);
+              ctx.fill();
+              // Wings & body silhouette
+              ctx.fillStyle = d.isIceWyrm ? '#7DD3FC' : d.color;
+              ctx.strokeStyle = '#0B1220';
+              ctx.lineWidth = 1.2;
+              ctx.beginPath();
+              ctx.moveTo(10, 0);
+              ctx.lineTo(-2, -11 - flap * 9);
+              ctx.lineTo(-6, -3);
+              ctx.lineTo(-12, 0);
+              ctx.lineTo(-6, 3);
+              ctx.lineTo(-2, 11 + flap * 9);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              ctx.restore();
+              // Name tag
+              ctx.save();
+              ctx.font = '700 9.5px "Cinzel", serif';
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'bottom';
+              ctx.strokeStyle = 'rgba(0,0,0,0.9)';
+              ctx.lineWidth = 2.4;
+              ctx.strokeText(d.name, sx, sy - 11 * scale);
+              ctx.fillStyle = d.isIceWyrm ? '#BAE6FD' : '#FDE047';
+              ctx.fillText(d.name, sx, sy - 11 * scale);
+              ctx.restore();
+            }
+          }
+
+          // Dragon Strike targeting crosshair overlay
+          if (dragonStrikeRef.current && hoverPxRef.current) {
+            const [hx, hy] = toScreen(hoverPxRef.current.x, hoverPxRef.current.y);
+            ctx.save();
+            ctx.strokeStyle = '#FB923C';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(hx, hy, 22, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = 'rgba(249, 115, 22, 0.16)';
+            ctx.fill();
+            ctx.restore();
+          }
+        }
       }
       rafId = requestAnimationFrame(frame);
     };
@@ -1560,7 +1909,8 @@ export const BlitzCanvas = React.forwardRef<BlitzCanvasHandle, BlitzCanvasProps>
     const sx = e.clientX - rect.left;
     const sy = e.clientY - rect.top;
     const cam = camRef.current;
-    const nz = Math.max(0.5, Math.min(14, cam.zoom * (e.deltaY < 0 ? 1.2 : 1 / 1.2)));
+    const maxZoom = sim.fantasy ? 28 : 14;
+    const nz = Math.max(0.5, Math.min(maxZoom, cam.zoom * (e.deltaY < 0 ? 1.2 : 1 / 1.2)));
     const wx = (sx - cam.x) / cam.zoom;
     const wy = (sy - cam.y) / cam.zoom;
     camRef.current = { zoom: nz, x: sx - wx * nz, y: sy - wy * nz };
@@ -1604,6 +1954,11 @@ export const BlitzCanvas = React.forwardRef<BlitzCanvasHandle, BlitzCanvasProps>
       const mx = Math.max(0, Math.min(sim.map.width - 1, Math.floor(mp[0])));
       const my = Math.max(0, Math.min(sim.map.height - 1, Math.floor(mp[1])));
       const clickedOwner = sim.ownerGrid[my * sim.map.width + mx];
+      if (dragonStrikeRef.current && onDragonStrikeTarget) {
+        onDragonStrikeTarget(dragonStrikeRef.current, mx, my, clickedOwner >= 0 ? clickedOwner : undefined);
+        onActionTaken?.();
+        return;
+      }
       if (
         sim.stage === 'PLAYING' &&
         !sim.activeBuildSlot &&
@@ -1648,4 +2003,5 @@ export const BlitzCanvas = React.forwardRef<BlitzCanvasHandle, BlitzCanvasProps>
       />
     </div>
   );
-});
+  })
+);

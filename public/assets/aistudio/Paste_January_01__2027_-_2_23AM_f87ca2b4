@@ -1,0 +1,862 @@
+# MASTER PERFORMANCE OPTIMIZATION PROMPT
+## WORLD CONQUEST BLITZ — ELIMINATE PROTECTION-END LAG, PRESERVE GAMEPLAY, AI INTELLIGENCE AND VISUAL QUALITY
+
+### 1. Your role
+
+Act as a senior game-engine performance engineer, simulation architect, graphics programmer, and TypeScript optimization specialist.
+
+Your task is to identify and eliminate the severe performance problems in my existing World Conquest Blitz game.
+
+The most noticeable problem is that the game lags heavily, particularly when the protection timer reaches zero and nations begin fighting.
+
+I have already profiled the simulation on compact (2160×1140) and large (3840×1968) maps, in both Classic and Advanced modes.
+
+The profiling identified four major bottlenecks:
+
+1. Excessive full-map GPU/canvas pixel uploads in `BlitzCanvas.tsx`.
+2. Extremely expensive territory-hole and pocket sealing operations in `blitzSim.ts`.
+3. Large simultaneous AI decision and attack-launch bursts in `blitzSim.ts`.
+4. Simulation catch-up overhead and unnecessary React HUD re-renders in `blitzConfig.ts` and `App.tsx`.
+
+You must address these measured problems directly.
+
+However, there is one overriding requirement:
+
+**Improve performance without compromising the game's gameplay quality, AI intelligence, simulation accuracy, visual quality, expansion behavior, or overall experience.**
+
+Do not solve performance problems by removing gameplay features or reducing the complexity of the simulation.
+
+The objective is to make the existing game perform its existing work more efficiently.
+
+---
+
+# 2. NON-NEGOTIABLE RULE: PRESERVE THE GAME
+
+Do not make unnecessary changes to the game itself.
+
+The following must remain functionally equivalent to the existing implementation:
+
+- Classic mode gameplay.
+- Advanced mode gameplay.
+- AI intelligence and strategic behavior.
+- War declarations.
+- Diplomacy.
+- Nation elimination.
+- Territorial expansion.
+- Expansion speed and animation.
+- Troop growth and allocation.
+- Economy and gold generation.
+- Military behavior.
+- Boat movements and sea invasions.
+- Territorial capture.
+- Protection timer behavior.
+- Nation survival and elimination conditions.
+- Victory conditions.
+- Game difficulty.
+- Map generation.
+- Existing map sizes.
+- Visual effects.
+- User controls and game interface.
+
+Do not weaken AI opponents to improve performance.
+
+Do not reduce the number of nations participating in wars.
+
+Do not arbitrarily reduce the number of active expansion waves.
+
+Do not remove boats, armies, diplomacy, or simulation mechanics.
+
+Do not change territorial capture rules.
+
+Do not make nations expand more slowly simply because the simulation is struggling.
+
+Do not simplify the game mechanics.
+
+Do not change gameplay formulas unless an actual bug has been identified and the change is demonstrably behavior-preserving.
+
+**Performance optimization must happen underneath the gameplay system, not by simplifying the gameplay system.**
+
+---
+
+# 3. BOTTLENECK 1: REPLACE GIANT FULL-MAP CANVAS UPLOADS WITH CHUNKED DIRTY-REGION UPDATES
+
+File: `src/components/BlitzCanvas.tsx`
+
+## Measured problem
+
+The current `dirtyPixels` mechanism combines all modified pixels across the entire world into one large bounding rectangle.
+
+This is extremely inefficient when battles occur in geographically distant areas.
+
+For example, when nations simultaneously fight in Europe and Asia, the renderer may upload the entire rectangular region between those locations, including enormous areas where nothing has changed.
+
+On a 3840×1968 map, the measured bounding rectangle can cover approximately 45% of the entire map.
+
+This results in approximately 13–30 MB of pixel data being uploaded per frame, sometimes exceeding 40 MB on larger maps.
+
+Nation elimination also triggers `dirtyFull = true`, forcing the renderer to repaint the entire world unnecessarily.
+
+## Required solution: chunk-based dirty rendering
+
+Replace the single giant dirty rectangle with an efficient spatial dirty-region system.
+
+Divide the political map into reusable chunks, initially evaluating sizes such as:
+
+- 128×128 pixels.
+- 256×256 pixels.
+
+Select the best chunk size through benchmarking rather than assuming one is universally optimal.
+
+Whenever ownership changes:
+
+1. Identify the affected pixels.
+2. Determine which chunks contain those pixels.
+3. Mark only those chunks as dirty.
+4. Merge adjacent dirty chunks where doing so reduces upload overhead.
+5. Upload only the actual modified regions.
+6. Leave all unaffected chunks untouched.
+
+If two battles occur on opposite sides of the world, the renderer must update those two separate geographic areas instead of uploading the enormous empty rectangle connecting them.
+
+### Important implementation details
+
+- Avoid repeatedly allocating new arrays or objects while marking dirty chunks.
+- Use efficient integer indexing.
+- Reuse existing ImageData buffers wherever possible.
+- Ensure chunk dimensions handle map edges correctly.
+- Avoid uploading the same chunk multiple times within a single rendering frame.
+- Reuse chunk state rather than recreating the entire dirty-region structure.
+
+Use appropriate partial `putImageData` operations or reusable chunk-level ImageData buffers.
+
+Do not accidentally upload the entire original ImageData when only a small dirty rectangle needs updating.
+
+### Nation elimination optimization
+
+Locate every place where `dirtyFull = true` is triggered.
+
+Specifically inspect the nation-elimination process.
+
+Eliminating one nation must not automatically trigger a complete map repaint.
+
+Instead:
+
+- Track the eliminated nation's affected pixels.
+- Identify the chunks containing those pixels.
+- Invalidate only those chunks.
+- Preserve unaffected ownership pixels and cached rendering data.
+
+Reserve a full-map repaint for genuinely global changes, such as initializing a completely new map or rebuilding the entire political canvas.
+
+### Required correctness
+
+The new implementation must produce exactly the same ownership colors and political map appearance as before.
+
+No stale pixels.
+
+No disappearing territory.
+
+No incorrect ownership colors.
+
+No visual artifacts during rapid expansion.
+
+No missing pixels at chunk boundaries.
+
+---
+
+# 4. BOTTLENECK 2: OPTIMIZE TERRITORY-HOLE AND POCKET SEALING
+
+File: `src/engine/blitzSim.ts`
+
+## Measured problem
+
+Profiling showed that `sealCapturedTerritoryHoles` consumes approximately 56–69% of `stepWaves` CPU time.
+
+During the 15-second post-protection test:
+
+- Total `stepWaves` time: 1,458 ms.
+- Hole-sealing time: 814 ms.
+- Calls: 6,125.
+- Maximum recorded single-operation time: 10.2 ms.
+
+The problem is that the function repeatedly performs expensive BFS scans, potentially examining up to 450 tiles, even when the region is obviously open and cannot possibly be an enclosed enemy pocket.
+
+The function is being called far too frequently relative to the actual number of situations in which a full pocket search is necessary.
+
+## Required solution
+
+Redesign the hole-sealing implementation to eliminate unnecessary searches while preserving its existing territorial capture rules.
+
+### A. Preserve the inexpensive local cleanup
+
+Keep the current fast Pass 1 functionality.
+
+This handles local one-pixel speckles, thin strips, and tiny isolated fragments.
+
+Do not remove or weaken it.
+
+### B. Make the expensive BFS conditional
+
+The expensive Pass 2 operation must only execute when there is a legitimate possibility that a closed enemy pocket has been created.
+
+Investigate how captures change the surrounding local topology.
+
+Determine whether a capture has actually created or closed a loop.
+
+Examples of potentially relevant conditions:
+
+- The captured region connects previously disconnected boundaries.
+- A local enemy region becomes enclosed.
+- A previously open region loses its connection to the external frontier.
+- The capture creates a potentially isolated enemy component.
+
+Do not perform a full 450-cell BFS on every wave and every tick without first establishing that the search is necessary.
+
+### C. Improve BFS itself
+
+Optimize the BFS implementation using:
+
+- Reusable typed-array queues.
+- Reusable visitation buffers.
+- Integer-indexed tile access.
+- Visit-generation stamps instead of repeatedly clearing large visited arrays.
+- Early termination when an open connection is established.
+- Efficient boundary detection.
+- Avoidance of unnecessary object allocations.
+- Avoidance of repeated neighbor calculations where practical.
+
+Investigate short-lived open-region stamps or cached connectivity information.
+
+Such caches must have reliable invalidation rules whenever territorial changes affect the relevant region.
+
+**Never use stale connectivity information to incorrectly conclude that a territory is enclosed or open.**
+
+### D. Avoid repeatedly searching already-known open regions
+
+An important optimization is to identify areas already known to remain connected to an open frontier.
+
+Where this information is reliable, a new search should be able to terminate immediately upon reaching such an area.
+
+The purpose is to avoid repeatedly exploring hundreds of tiles merely to rediscover that an enemy region remains open.
+
+### E. Preserve gameplay accuracy
+
+Do not simply disable Pass 2.
+
+Do not permanently ignore smaller pockets.
+
+Do not reduce the search radius or alter the elimination rules just to make profiling numbers look better.
+
+Do not blindly run Pass 2 every four or six ticks if that would cause territorial behavior to differ.
+
+Prefer event-driven detection and algorithmic optimization.
+
+If a deferred search is necessary, maintain the same eventual capture result with a tightly bounded and explicitly tested delay.
+
+### Required correctness tests
+
+Compare the optimized implementation with the original algorithm.
+
+Use:
+
+- Randomly generated small ownership maps.
+- Enclosed pockets.
+- Open borders.
+- Narrow passages.
+- Complex territorial shapes.
+- Multiple simultaneous captures.
+- Different wave-arrival orders.
+
+The optimized algorithm must produce equivalent pocket-detection and capture decisions.
+
+---
+
+# 5. BOTTLENECK 3: ELIMINATE EXPENSIVE SIMULTANEOUS AI BURSTS
+
+File: `src/engine/blitzSim.ts`
+
+## Measured problem
+
+When protection expires, numerous AI nations become eligible to declare war and launch attacks.
+
+This creates a concentrated computational burst.
+
+Profiling measured:
+
+- AI burst: up to 66.6 ms in a single tick.
+- `launchExpansionAt`: up to 27.4 ms.
+- `launchBoatToward`: up to 24.2 ms.
+
+On large maps, `launchExpansionAt` can scan an area approaching 1.9 million cells.
+
+Boat route generation can also perform expensive synchronous sea pathfinding.
+
+A 66.6 ms simulation operation is unacceptable for a game targeting smooth rendering.
+
+However, the answer is not to make the AI less intelligent or stop nations from attacking.
+
+## Required solution: optimize AI decisions without reducing AI capability
+
+### A. Preserve AI strategic behavior
+
+Maintain the existing AI:
+
+- War declaration logic.
+- Attack decisions.
+- Target selection.
+- Expansion preferences.
+- Military strategy.
+- Boat invasion decisions.
+- Strategic priorities.
+- Diplomacy.
+- Response to territorial threats.
+
+Do not make the AI weaker, less aggressive, less reactive, or less capable.
+
+Do not remove any potential attack simply because a performance budget has been reached.
+
+### B. Improve launchExpansionAt
+
+Investigate the current scanning algorithm.
+
+The current large-radius scan is too expensive for large worlds.
+
+Replace unnecessary full-area scanning with efficient candidate identification.
+
+Possible improvements:
+
+1. Maintain cached frontier pixels for each nation.
+2. Update frontier caches when ownership changes.
+3. Use spatial indexes to retrieve relevant candidate regions.
+4. Narrow searches to useful geographical regions.
+5. Reuse previously calculated candidate data where valid.
+6. Avoid scanning empty or irrelevant areas.
+7. Avoid regenerating candidate collections unnecessarily.
+
+The resulting search must still consider all strategically valid opportunities that the original algorithm would consider.
+
+Preserve the existing selection priorities, scoring, and tie-breaking rules.
+
+Do not introduce an approximation that systematically favors certain directions or regions.
+
+### C. Improve launchBoatToward
+
+Investigate synchronous sea pathfinding.
+
+Optimize using:
+
+- Reusable pathfinding buffers.
+- Efficient indexed grid traversal.
+- Cached route results where safe.
+- Reusable search data structures.
+- Avoidance of unnecessary route recalculations.
+- Route invalidation when relevant geography or obstacles change.
+
+Consider incremental pathfinding or a background worker only if it can preserve route correctness and avoid introducing unnecessary architectural complexity.
+
+Do not simply remove boat invasions or reduce their frequency.
+
+All valid boat-route requests must continue to be processed.
+
+### D. Intelligent AI scheduling
+
+The protection timer ending should not cause every expensive AI decision to execute simultaneously.
+
+Investigate whether initial AI timers can be deterministically distributed across a short scheduling window.
+
+Use a fair, priority-aware scheduler for expensive operations.
+
+Important requirements:
+
+- Do not skip AI decisions.
+- Do not permanently cap the number of AI attacks.
+- Do not discard queued boat requests.
+- Do not make nations ignore threats.
+- Do not allow one AI nation to monopolize the processing budget.
+- Do not create permanent delays in the AI's ability to respond.
+
+Where expensive operations need to be distributed across ticks, preserve their original priorities and complete them within a bounded delay.
+
+Spread unnecessary computational spikes, not actual gameplay opportunities.
+
+The aim is to make simultaneous AI activity computationally manageable without fundamentally changing the game's strategic behavior.
+
+### E. Deterministic behavior
+
+Preserve the game's random-number generation behavior as far as possible.
+
+Avoid changing RNG consumption order unnecessarily.
+
+Preserve target-selection and tie-breaking logic.
+
+A performance optimization must not unintentionally cause the AI to make completely different decisions just because the underlying data structure has changed.
+
+---
+
+# 6. BOTTLENECK 4: PREVENT THE SIMULATION SPIRAL OF DEATH
+
+Files:
+
+- `src/config/blitzConfig.ts`
+- `src/App.tsx`
+- Simulation loop implementation.
+
+## Measured problem
+
+The game uses:
+
+- `fixedDt = 1/60`.
+- `maxSubSteps = 8`.
+- `maxFrameDt = 0.1`.
+
+When an expensive simulation step stalls the browser beyond the normal frame budget, the accumulator causes several simulation steps to execute consecutively.
+
+This can result in six to eight `sim.step()` calls happening within a single rendered frame.
+
+The engine then spends additional time catching up, potentially causing further delays.
+
+The result is a spiral in which a single expensive operation creates a much larger stutter.
+
+## Required solution
+
+Improve the simulation scheduling and overload handling without compromising the simulation's time-dependent behavior.
+
+### Critical instruction
+
+Do not automatically change the simulation from 60 Hz to 20 Hz or 30 Hz as a shortcut.
+
+Do not arbitrarily reduce the number of simulation updates.
+
+Expansion, combat, diplomacy, and AI behavior must retain their intended timing and accuracy.
+
+The canvas should remain capable of rendering smoothly at approximately 60 FPS independently of the internal simulation workload.
+
+### A. Preserve fixed-timestep simulation
+
+Keep the current fixed simulation timestep as the default unless profiling establishes a compelling, thoroughly tested reason for a change.
+
+Separate:
+
+- Simulation updates.
+- Visual rendering.
+- Environmental animations.
+- HUD notifications.
+
+The renderer should not need to execute every simulation operation simply to remain responsive.
+
+### B. Improve accumulator management
+
+Prevent uncontrolled back-to-back catch-up work.
+
+Use a controlled update scheduler that:
+
+- Limits excessive per-frame simulation work.
+- Tracks outstanding simulation time correctly.
+- Avoids silently discarding necessary simulation updates.
+- Avoids unlimited catch-up loops.
+- Prevents an isolated slow tick from triggering a prolonged cascade of work.
+
+Do not introduce permanent simulation slowdown through arbitrary time dropping.
+
+If simulation backlog is detected, prioritize eliminating its underlying expensive operations rather than masking it with a different timestep.
+
+### C. Prioritize critical simulation work
+
+Separate genuinely time-critical gameplay operations from deferrable maintenance work.
+
+Do not defer or skip essential combat, ownership, or elimination state transitions in ways that alter the game.
+
+Expensive nonessential maintenance should be scheduled efficiently.
+
+### D. Protect rendering responsiveness
+
+Ensure that the canvas rendering process remains independent of unnecessary simulation stalls wherever the existing architecture allows.
+
+Use the available interpolation and camera-rendering mechanisms appropriately.
+
+Do not introduce visible discontinuities in troop movements, expansion animations, or combat effects.
+
+---
+
+# 7. OPTIMIZE REACT HUD RE-RENDERING
+
+File: `src/App.tsx`
+
+## Measured problem
+
+The existing `uiNotify` mechanism calls `setTick` on the root `App` component approximately every 0.25 seconds and whenever certain news or diplomacy events happen.
+
+This unnecessarily forces a large portion of the React HUD to re-render while the game canvas has its own independent rendering loop.
+
+During the end-of-protection war burst, this creates additional work.
+
+## Required solution
+
+Separate UI notification updates from the root game interface.
+
+Consider:
+
+- Dedicated state for notification-related components.
+- Smaller React components with appropriate memoization.
+- Selective subscriptions to changing game state.
+- Batching repeated notifications.
+- Throttling noncritical telemetry updates.
+- Avoiding unnecessary root-level state changes.
+- Avoiding unnecessary recreation of callbacks and derived data.
+
+For noncritical notifications, a refresh frequency of approximately four updates per second may be sufficient.
+
+However:
+
+- Important battle events must not disappear.
+- Nation elimination messages must not be lost.
+- Diplomacy notifications must remain accurate.
+- Critical UI feedback must remain timely.
+- All notifications must appear in the correct order where order matters.
+
+Do not remove interface information.
+
+Do not compromise the responsiveness of important controls.
+
+The HUD must look and behave exactly as before.
+
+---
+
+# 8. ADD A PERFORMANCE-AWARE SCHEDULING SYSTEM
+
+After addressing the four primary bottlenecks, investigate whether a lightweight scheduling layer would further improve performance.
+
+The purpose is to avoid allowing several expensive noncritical operations to execute simultaneously.
+
+Potential candidates include:
+
+- AI frontier recalculation.
+- Nonurgent route calculations.
+- Cache maintenance.
+- Expensive connectivity checks.
+- Secondary visual updates.
+
+Any such scheduler must:
+
+1. Preserve essential gameplay operations.
+2. Preserve the priority of existing tasks.
+3. Avoid dropping valid work.
+4. Avoid indefinitely postponing any nation.
+5. Process queued jobs predictably.
+6. Avoid excessive scheduling overhead.
+7. Avoid unnecessary object allocation.
+
+Do not introduce a complex task-management framework if simpler solutions are adequate.
+
+The goal is a lightweight internal scheduling mechanism, not a wholesale game-engine redesign.
+
+---
+
+# 9. PRESERVE VISUAL QUALITY
+
+Performance optimization must not make the game visually worse.
+
+Specifically preserve:
+
+- Smooth territorial expansion animations.
+- Current expansion speeds.
+- Current battle animations.
+- Current graphical effects.
+- Current map quality.
+- Current landscape rendering.
+- Current camera behavior.
+- Existing particle effects.
+- Existing ocean animations.
+- Smooth troop movement.
+- All visual feedback.
+
+Do not reduce canvas resolution.
+
+Do not disable visual effects.
+
+Do not reduce map detail.
+
+Do not reduce animation frame rates to disguise CPU bottlenecks.
+
+Do not lower the quality of large maps.
+
+The performance improvements must come from avoiding unnecessary calculations and data transfers, not from displaying a lower-quality game.
+
+---
+
+# 10. LARGE MAP OPTIMIZATION
+
+The game must perform efficiently across all supported map sizes.
+
+Large maps are particularly important.
+
+Use algorithms whose cost depends primarily on the number of relevant active regions, changed pixels, and visible objects rather than repeatedly scanning the entire world.
+
+For example:
+
+- Political rendering should depend on dirty chunks.
+- AI frontier searches should use valid candidate regions.
+- Hole detection should depend on meaningful topology changes.
+- Pathfinding should reuse applicable data.
+- HUD updates should depend on the components that actually changed.
+
+Avoid algorithms that become disproportionately expensive as map dimensions increase.
+
+Do not optimize only the compact map while allowing large maps to remain problematic.
+
+---
+
+# 11. PROFILING AND MEASUREMENT
+
+Do not assume that a change improves performance.
+
+Measure the existing implementation first, then measure the optimized implementation under identical conditions.
+
+Use the following benchmark matrix:
+
+| Map resolution | Game mode | Test scenario |
+|---|---|---|
+| 2160×1140 | Classic | Normal gameplay |
+| 2160×1140 | Classic | Protection timer ends |
+| 2160×1140 | Advanced | Protection timer ends |
+| 3840×1968 | Classic | Protection timer ends |
+| 3840×1968 | Advanced | Protection timer ends |
+| Largest supported map | Both | Heavy simultaneous wars |
+
+Pay particular attention to the first 15 seconds after protection expires.
+
+### Collect these metrics
+
+**Simulation**
+- Average simulation step duration.
+- P95 simulation step duration.
+- P99 simulation step duration.
+- Maximum simulation step duration.
+- AI decision processing time.
+- Active expansion-wave processing time.
+- Hole-sealing processing time.
+- Boat route calculation time.
+- Number of AI jobs processed.
+- Backlogged simulation time.
+
+**Rendering**
+- Average canvas rendering time.
+- Dirty chunks per frame.
+- Number of pixel uploads per frame.
+- Actual pixel bytes uploaded.
+- Percentage of map repainted.
+- Full-map repaint frequency.
+
+**React**
+- Root App render frequency.
+- HUD component render frequency.
+- Number of notification updates.
+- Unnecessary React renders.
+
+**Overall**
+- Average FPS.
+- 1% low FPS.
+- Frame-time spikes.
+- Long-task occurrences.
+- Memory usage over prolonged gameplay.
+
+Use identical map seeds, settings, AI configurations, and benchmark durations wherever possible.
+
+Run several trials rather than relying on one measurement.
+
+Do not leave expensive profiling instrumentation enabled in the normal production build.
+
+---
+
+# 12. GAMEPLAY EQUIVALENCE TESTING
+
+This is extremely important.
+
+A faster game that behaves differently is not an acceptable result.
+
+Use deterministic test scenarios wherever possible.
+
+Compare the original and optimized implementations with identical:
+
+- Map seeds.
+- Nation configurations.
+- Initial troop levels.
+- Protection timer values.
+- AI settings.
+- Random-number seeds.
+- Starting ownership.
+
+Verify that optimizations do not unintentionally alter:
+
+- War declarations.
+- Expansion targets.
+- Ownership outcomes.
+- Nation elimination.
+- Diplomatic decisions.
+- Boat invasion decisions.
+- Pocket-sealing decisions.
+- Troop calculations.
+- Victory conditions.
+
+Where internal execution timing must be distributed across multiple ticks, distinguish between changes in processing time and changes in actual gameplay outcomes.
+
+Any intentional timing difference must be minimal, justified, and documented.
+
+Prioritize exact behavioral equivalence.
+
+For algorithms such as territorial hole detection, run differential tests comparing the old and new results across many generated maps.
+
+For AI candidate-selection algorithms, compare candidate sets, priorities, and results.
+
+For rendering, compare final canvas output and inspect chunk boundaries.
+
+Do not accept a performance improvement that produces incorrect game state.
+
+---
+
+# 13. IMPLEMENTATION SAFETY
+
+Before modifying existing files:
+
+1. Inspect the current implementation.
+2. Understand the relevant function calls and dependencies.
+3. Identify every place where the affected data structures are modified.
+4. Preserve existing behavior.
+5. Implement the smallest effective architectural changes.
+
+Do not replace entire files unnecessarily.
+
+Do not rewrite unrelated systems.
+
+Do not introduce new dependencies unless absolutely necessary.
+
+Do not modify game balance.
+
+Do not delete functioning logic merely because it is expensive.
+
+Do not create duplicate versions of existing simulation systems.
+
+Keep the implementation clean, maintainable, and consistent with the existing project architecture.
+
+Pay particular attention to concurrency, cache invalidation, ownership changes, and simulation ordering.
+
+---
+
+# 14. IMPLEMENTATION ORDER
+
+Implement the improvements in this order:
+
+**Phase 1: Rendering efficiency**
+- Implement chunked dirty-region rendering.
+- Remove unnecessary whole-map repainting.
+- Optimize nation-elimination invalidation.
+
+**Phase 2: Territory processing**
+- Optimize `sealCapturedTerritoryHoles`.
+- Add early exit conditions.
+- Add efficient reusable BFS structures.
+- Introduce reliable frontier/connectivity caching where beneficial.
+
+**Phase 3: AI optimization**
+- Optimize `launchExpansionAt`.
+- Optimize `launchBoatToward`.
+- Add efficient candidate caching.
+- Distribute expensive AI computation without skipping decisions or weakening AI.
+
+**Phase 4: Simulation loop**
+- Prevent excessive catch-up work.
+- Improve simulation scheduling.
+- Keep the intended fixed simulation timestep.
+- Preserve simulation timing and rendering smoothness.
+
+**Phase 5: React HUD**
+- Remove unnecessary root-level re-renders.
+- Isolate notification state.
+- Batch noncritical updates without losing important events.
+
+**Phase 6: Final profiling**
+- Run the complete benchmark matrix.
+- Compare old and new metrics.
+- Run behavioral regression tests.
+- Fix any newly introduced problems.
+
+---
+
+# 15. FINAL ACCEPTANCE CRITERIA
+
+The task is not complete until all of the following are satisfied.
+
+### Performance
+
+- The severe lag spike when protection expires is substantially reduced.
+- Large-map performance improves.
+- Full-map canvas uploads are eliminated from ordinary localized ownership changes.
+- Nation elimination no longer triggers unnecessary whole-world repainting.
+- Hole-sealing CPU time is substantially reduced.
+- AI decision bursts no longer create prolonged main-thread stalls.
+- Boat pathfinding is more efficient.
+- Unnecessary React root re-renders are eliminated or substantially reduced.
+- The simulation no longer enters a prolonged catch-up spiral after isolated expensive operations.
+
+### Gameplay
+
+- No reduction in AI intelligence.
+- No reduction in war participation.
+- No artificial limitation on active expansion waves.
+- No reduction in attack opportunities.
+- No altered territorial capture rules.
+- No simplified diplomacy.
+- No altered economy.
+- No altered troop mechanics.
+- No unwanted changes in game balance.
+- Classic and Advanced modes remain fully functional.
+
+### Visual quality
+
+- No lower-resolution rendering.
+- No reduced landscape detail.
+- No disabled visual effects.
+- No missing ownership updates.
+- No broken expansion animations.
+- No stuttering introduced by the optimization.
+
+### Technical quality
+
+- No TypeScript errors.
+- No production build errors.
+- No memory leaks.
+- No stale cache artifacts.
+- No incorrect chunk rendering.
+- No dropped queued AI jobs.
+- No lost UI notifications.
+
+---
+
+# 16. FINAL INSTRUCTION
+
+Do not just explain the bottlenecks or provide a technical plan.
+
+**Actually implement the optimizations in the existing project.**
+
+Be extremely careful not to change any meaningful game behavior.
+
+The original game mechanics, graphics, AI strategy, and overall gameplay experience should remain intact.
+
+Your job is to make the existing game engine work more intelligently and efficiently.
+
+I do not want a simplified game that happens to run faster.
+
+I want the same World Conquest Blitz, with the same strategic depth, simultaneous wars, intelligent AI, large maps, realistic expansion behavior, and graphical quality, but without the unnecessary computational work that currently makes it lag.
+
+After completing the work:
+
+1. Run the production build.
+2. Run all relevant tests.
+3. Benchmark before and after using identical scenarios.
+4. Compare performance separately for compact and large maps.
+5. Pay particular attention to the 15 seconds following protection expiration.
+6. Report the measured performance improvements.
+7. List every modified file and explain its purpose.
+8. Explicitly disclose any gameplay behavior that could not be preserved exactly.
+
+**Do not declare success merely because the game builds. The actual performance improvement must be measured and gameplay equivalence must be verified.**

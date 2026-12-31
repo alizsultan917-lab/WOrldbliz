@@ -177,8 +177,43 @@ export const ExpansionControlsPanel: React.FC<ExpansionControlsPanelProps> = ({
           </button>
         </div>
 
+        {/* Special highlighted slider: Combat Expansion Time */}
+        {(() => {
+          const combatSpec = EXPANSION_DIAL_SPECS.find((s) => s.key === 'combatExpansionTime');
+          if (!combatSpec) return null;
+          const val = controls.combatExpansionTime ?? DEFAULT_EXPANSION_CONTROLS.combatExpansionTime;
+          return (
+            <div className="rounded border border-emerald-400/55 bg-[#0C212A] p-2.5 flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-extrabold text-emerald-200 truncate">
+                  {combatSpec.label}
+                </span>
+                <span className="font-mono-num font-bold text-[#F3C63F] shrink-0">
+                  {val.toFixed(2).replace(/\.00$/, '.0')}
+                  {combatSpec.suffix}
+                  <span className="text-[9.5px] font-sans font-semibold text-emerald-300/90 ml-1.5">
+                    {val > 1.05 ? 'More response time' : val < 0.95 ? 'Faster capture' : 'Standard'}
+                  </span>
+                </span>
+              </div>
+              <input
+                type="range"
+                min={combatSpec.min}
+                max={combatSpec.max}
+                step={combatSpec.step}
+                value={val}
+                onChange={(e) => onChangeControl('combatExpansionTime', Number(e.target.value))}
+                className="atlas-slider w-full"
+              />
+              <div className="text-[9.5px] text-emerald-100/80 leading-tight">
+                {combatSpec.description}
+              </div>
+            </div>
+          );
+        })()}
+
         <div className={`grid ${compact ? 'grid-cols-1 gap-2' : 'grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-2.5'}`}>
-          {EXPANSION_DIAL_SPECS.map((spec) => {
+          {EXPANSION_DIAL_SPECS.filter((s) => s.key !== 'combatExpansionTime').map((spec) => {
             const val = controls[spec.key];
             return (
               <div key={spec.key} className="flex flex-col gap-1">

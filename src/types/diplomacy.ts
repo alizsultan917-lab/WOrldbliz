@@ -288,6 +288,7 @@ export interface TroopDeployment {
 export type ProposalKind =
   | 'defensive_alliance'
   | 'offensive_alliance'
+  | 'alliance_renewal'
   | 'nap'
   | 'neutrality'
   | 'military_access'
@@ -334,6 +335,7 @@ export type DiplomaticEventType =
   | 'alliance_accepted'
   | 'alliance_rejected'
   | 'alliance_renewed'
+  | 'alliance_expired'
   | 'alliance_cancelled'
   | 'alliance_violated'
   | 'allegiance_changed'

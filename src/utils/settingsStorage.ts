@@ -1,8 +1,18 @@
-import { DEFAULT_EXPANSION_CONTROLS, EXPANSION_DESIGNS } from '../config/blitzConfig';
+import {
+  BLITZ_SIM_CONFIG,
+  DEFAULT_ECONOMY_TUNING,
+  DEFAULT_EXPANSION_CONTROLS,
+  EXPANSION_DESIGNS,
+  REFRESH_RATE_OPTIONS,
+  sanitizeAdvancedAIThreshold,
+  sanitizeEconomyTuning,
+  type SimRefreshRateHz,
+} from '../config/blitzConfig';
 import { BLITZ_COUNTRIES } from '../data/blitzCountries';
 import type {
   BlitzConfig,
   DifficultyId,
+  EconomyTuningConfig,
   EraId,
   ExpansionControlsConfig,
   ExpansionDesignId,
@@ -19,6 +29,7 @@ export interface SavedUserSettings {
   gameSpeed: number;
   autoExpand: boolean;
   sendPercent: number;
+  tickRateHz: SimRefreshRateHz;
 }
 
 export const DEFAULT_SAVED_CONFIG: BlitzConfig = {
@@ -34,9 +45,12 @@ export const DEFAULT_SAVED_CONFIG: BlitzConfig = {
   diplomacyRandomnessEnabled: true,
   diplomacyRandomnessScale: 1.0,
   negotiatedAllianceExits: true,
+  allianceDurationSec: 180,
   gameplayMode: 'classic',
+  advancedAIActivationThreshold: BLITZ_SIM_CONFIG.defaultAdvancedAIThreshold,
   expansionDesign: 'balanced_tide',
   expansionControls: { ...DEFAULT_EXPANSION_CONTROLS },
+  economyTuning: { ...DEFAULT_ECONOMY_TUNING },
 };
 
 export const DEFAULT_USER_SETTINGS: SavedUserSettings = {
@@ -45,13 +59,21 @@ export const DEFAULT_USER_SETTINGS: SavedUserSettings = {
   gameSpeed: 1,
   autoExpand: false,
   sendPercent: 0.1,
+  tickRateHz: BLITZ_SIM_CONFIG.defaultTickRateHz,
 };
+
+function sanitizeTickRateHz(val: unknown, fallback: SimRefreshRateHz = BLITZ_SIM_CONFIG.defaultTickRateHz): SimRefreshRateHz {
+  return typeof val === 'number' && (REFRESH_RATE_OPTIONS as readonly number[]).includes(val)
+    ? (val as SimRefreshRateHz)
+    : fallback;
+}
 
 let inMemorySettings: SavedUserSettings = {
   ...DEFAULT_USER_SETTINGS,
   config: {
     ...DEFAULT_SAVED_CONFIG,
     expansionControls: { ...DEFAULT_EXPANSION_CONTROLS },
+    economyTuning: { ...DEFAULT_ECONOMY_TUNING },
   },
 };
 
@@ -67,6 +89,7 @@ function sanitizeConfig(raw: Partial<BlitzConfig> | null | undefined): BlitzConf
     return {
       ...DEFAULT_SAVED_CONFIG,
       expansionControls: { ...DEFAULT_EXPANSION_CONTROLS },
+      economyTuning: { ...DEFAULT_ECONOMY_TUNING },
     };
   }
 
@@ -125,10 +148,20 @@ function sanitizeConfig(raw: Partial<BlitzConfig> | null | undefined): BlitzConf
       ? raw.negotiatedAllianceExits
       : DEFAULT_SAVED_CONFIG.negotiatedAllianceExits;
 
+  const allianceDurationSec =
+    typeof raw.allianceDurationSec === 'number' && Number.isFinite(raw.allianceDurationSec)
+      ? Math.max(60, Math.min(900, Math.round(raw.allianceDurationSec)))
+      : (DEFAULT_SAVED_CONFIG.allianceDurationSec ?? 180);
+
   const gameplayMode: GameplayMode =
     raw.gameplayMode && VALID_MODES.includes(raw.gameplayMode)
       ? raw.gameplayMode
       : DEFAULT_SAVED_CONFIG.gameplayMode ?? 'classic';
+
+  const advancedAIActivationThreshold = sanitizeAdvancedAIThreshold(
+    raw.advancedAIActivationThreshold,
+    DEFAULT_SAVED_CONFIG.advancedAIActivationThreshold
+  );
 
   const expansionDesign: ExpansionDesignId =
     raw.expansionDesign && VALID_DESIGNS.has(raw.expansionDesign)
@@ -165,6 +198,10 @@ function sanitizeConfig(raw: Partial<BlitzConfig> | null | undefined): BlitzConf
       typeof rawControls.combatPressureResponse === 'number' && Number.isFinite(rawControls.combatPressureResponse)
         ? Math.max(0.5, Math.min(2.0, rawControls.combatPressureResponse))
         : DEFAULT_EXPANSION_CONTROLS.combatPressureResponse,
+    combatExpansionTime:
+      typeof rawControls.combatExpansionTime === 'number' && Number.isFinite(rawControls.combatExpansionTime)
+        ? Math.max(0.5, Math.min(20.0, rawControls.combatExpansionTime))
+        : DEFAULT_EXPANSION_CONTROLS.combatExpansionTime,
   };
 
   return {
@@ -180,9 +217,12 @@ function sanitizeConfig(raw: Partial<BlitzConfig> | null | undefined): BlitzConf
     diplomacyRandomnessEnabled,
     diplomacyRandomnessScale,
     negotiatedAllianceExits,
+    allianceDurationSec,
     gameplayMode,
+    advancedAIActivationThreshold,
     expansionDesign,
     expansionControls,
+    economyTuning: sanitizeEconomyTuning(raw.economyTuning),
   };
 }
 
@@ -194,12 +234,13 @@ export function loadSavedSettings(): SavedUserSettings {
         const parsed = JSON.parse(stored);
         const config = sanitizeConfig(parsed.config);
         const soundMuted = typeof parsed.soundMuted === 'boolean' ? parsed.soundMuted : false;
-        const gameSpeed = [1, 2, 4].includes(parsed.gameSpeed) ? parsed.gameSpeed : 1;
+        const gameSpeed = [1, 2, 3, 4].includes(parsed.gameSpeed) ? parsed.gameSpeed : 1;
         const autoExpand = typeof parsed.autoExpand === 'boolean' ? parsed.autoExpand : false;
         const sendPercent =
           typeof parsed.sendPercent === 'number' && Number.isFinite(parsed.sendPercent)
             ? Math.max(0.05, Math.min(1.0, parsed.sendPercent))
             : 0.1;
+        const tickRateHz = sanitizeTickRateHz(parsed.tickRateHz);
 
         inMemorySettings = {
           config,
@@ -207,6 +248,7 @@ export function loadSavedSettings(): SavedUserSettings {
           gameSpeed,
           autoExpand,
           sendPercent,
+          tickRateHz,
         };
         return inMemorySettings;
       }
@@ -224,12 +266,13 @@ export function saveSettings(patch: Partial<SavedUserSettings>): SavedUserSettin
   const next: SavedUserSettings = {
     config: nextConfig,
     soundMuted: typeof patch.soundMuted === 'boolean' ? patch.soundMuted : current.soundMuted,
-    gameSpeed: patch.gameSpeed !== undefined && [1, 2, 4].includes(patch.gameSpeed) ? patch.gameSpeed : current.gameSpeed,
+    gameSpeed: patch.gameSpeed !== undefined && [1, 2, 3, 4].includes(patch.gameSpeed) ? patch.gameSpeed : current.gameSpeed,
     autoExpand: typeof patch.autoExpand === 'boolean' ? patch.autoExpand : current.autoExpand,
     sendPercent:
       typeof patch.sendPercent === 'number' && Number.isFinite(patch.sendPercent)
         ? Math.max(0.05, Math.min(1.0, patch.sendPercent))
         : current.sendPercent,
+    tickRateHz: patch.tickRateHz !== undefined ? sanitizeTickRateHz(patch.tickRateHz, current.tickRateHz) : current.tickRateHz,
   };
 
   inMemorySettings = next;
@@ -246,7 +289,10 @@ export function saveSettings(patch: Partial<SavedUserSettings>): SavedUserSettin
 }
 
 export function saveConfigPatch(
-  patch: Partial<Omit<BlitzConfig, 'expansionControls'>> & { expansionControls?: Partial<ExpansionControlsConfig> }
+  patch: Partial<Omit<BlitzConfig, 'expansionControls' | 'economyTuning'>> & {
+    expansionControls?: Partial<ExpansionControlsConfig>;
+    economyTuning?: Partial<EconomyTuningConfig>;
+  }
 ): BlitzConfig {
   const current = loadSavedSettings();
   const updated = saveSettings({
@@ -256,6 +302,9 @@ export function saveConfigPatch(
       expansionControls: patch.expansionControls
         ? { ...(current.config.expansionControls ?? DEFAULT_EXPANSION_CONTROLS), ...patch.expansionControls }
         : current.config.expansionControls,
+      economyTuning: patch.economyTuning
+        ? sanitizeEconomyTuning({ ...(current.config.economyTuning ?? DEFAULT_ECONOMY_TUNING), ...patch.economyTuning })
+        : current.config.economyTuning,
     },
   });
   return updated.config;

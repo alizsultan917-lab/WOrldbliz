@@ -164,12 +164,15 @@ export const NotificationsHub: React.FC<{
                     const isTroopReq = p.kind === 'troop_request';
                     const isDemand = p.kind === 'troop_demand';
                     const isCoalition = p.kind === 'coalition_invite';
+                    const isRenewal = p.kind === 'alliance_renewal';
                     const borderTone = isDemand
                       ? 'border-rose-500/75 bg-[#261117]'
                       : isTroopReq
                       ? 'border-amber-400/75 bg-[#241C0C]'
                       : isCoalition
                       ? 'border-purple-400/75 bg-[#1D1330]'
+                      : isRenewal
+                      ? 'border-emerald-400/75 bg-[#0D231C]'
                       : 'border-sky-400/65 bg-[#102038]';
                     return (
                       <div key={p.id} className={`p-3 rounded border flex flex-col gap-2 ${borderTone}`}>
@@ -199,7 +202,7 @@ export const NotificationsHub: React.FC<{
                             }}
                             className="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] cursor-pointer"
                           >
-                            {isTroopReq || isDemand ? 'Send Troops' : isCoalition ? 'Join Coalition' : 'Accept'}
+                            {isTroopReq || isDemand ? 'Send Troops' : isCoalition ? 'Join Coalition' : isRenewal ? 'Renew Alliance' : 'Accept'}
                           </button>
                           <button
                             onClick={() => {

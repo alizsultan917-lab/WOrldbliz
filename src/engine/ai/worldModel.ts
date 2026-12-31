@@ -104,7 +104,8 @@ export function tileCost(
   const tileBaseCost =
     BLITZ_COMBAT_CONFIG.warTileBaseCost * cell.resScale + defDensity * BLITZ_COMBAT_CONFIG.defenderDensityWeight;
   out.troopCost = (tileBaseCost * cellDefMod * defender.defenseBonus * defVsAtkRatio) / atkBonus;
-  out.defenderLoss = Math.min(defender.troops, tileBaseCost / Math.max(0.75, Math.min(1.5, defVsAtkRatio)));
+  // Defenders retain all unspent reserve troops when land is captured; troops are only expended when committed to waves.
+  out.defenderLoss = 0;
   return out;
 }
 
@@ -188,6 +189,7 @@ export class WorldModel {
 
   // Per-nation coastal cells index (ownerGrid indices that border ocean)
   private coastalMask: Uint8Array;
+  private readonly coastalIndices: Int32Array;
   private coastCellsByNation = new Map<number, number[]>();
   private coastDirty = new Set<number>();
   private allCoastsBuilt = false;
@@ -265,8 +267,9 @@ export class WorldModel {
     this.heapNodes = new Int32Array(total * 4);
     this.heapDists = new Float32Array(total * 4);
 
-    // Static coastal terrain bitmask (any land pixel with >=1 cardinal ocean neighbor)
+    // Static coastal terrain bitmask + sparse index list (avoids scanning millions of inland/ocean pixels later!)
     this.coastalMask = new Uint8Array(width * height);
+    const coastList: number[] = [];
     for (let y = 1; y < height - 1; y++) {
       const row = y * width;
       for (let x = 1; x < width - 1; x++) {
@@ -274,9 +277,11 @@ export class WorldModel {
         if (terrain[i] === 0) continue;
         if (terrain[i - 1] === 0 || terrain[i + 1] === 0 || terrain[i - width] === 0 || terrain[i + width] === 0) {
           this.coastalMask[i] = 1;
+          coastList.push(i);
         }
       }
     }
+    this.coastalIndices = Int32Array.from(coastList);
   }
 
   public notifyCellOwnerChanged(idx: number, prevOwner: number, nextOwner: number): void {
@@ -370,15 +375,15 @@ export class WorldModel {
   }
 
   private ensureAllCoastsBuilt(): void {
+    const cIndices = this.coastalIndices;
     if (!this.allCoastsBuilt) {
       this.coastCellsByNation.clear();
       const { ownerGrid, nations } = this.host;
       for (const n of nations) {
         if (n?.alive) this.coastCellsByNation.set(n.id, []);
       }
-      const total = ownerGrid.length;
-      for (let i = 0; i < total; i++) {
-        if (!this.coastalMask[i]) continue;
+      for (let k = 0; k < cIndices.length; k++) {
+        const i = cIndices[k];
         const o = ownerGrid[i];
         if (o >= 0) {
           let list = this.coastCellsByNation.get(o);
@@ -397,7 +402,6 @@ export class WorldModel {
 
     if (this.coastDirty.size === 0) return;
     this.lastCoastRebuildTime = this.host.elapsedSeconds;
-    // Rebuild only dirty nations with coastal pixels inside bounded nation bounding sweep or full coastal pass
     const { width, height } = this.host.map;
     const { ownerGrid, nations } = this.host;
     for (const nid of this.coastDirty) {
@@ -408,11 +412,11 @@ export class WorldModel {
       }
       this.coastCellsByNation.set(nid, []);
     }
-    // If many nations changed at once, a single linear sweep of coastalMask (tiny fast typed array check) updates all dirty owners
-    if (this.coastDirty.size >= 3) {
+    // Single sparse sweep of coastalIndices (~25k coastal pixels instead of 10.7M map pixels!)
+    if (this.coastDirty.size >= 2) {
       const dirtySet = this.coastDirty;
-      for (let i = 0; i < ownerGrid.length; i++) {
-        if (!this.coastalMask[i]) continue;
+      for (let k = 0; k < cIndices.length; k++) {
+        const i = cIndices[k];
         const o = ownerGrid[i];
         if (o >= 0 && dirtySet.has(o)) {
           this.coastCellsByNation.get(o)?.push(i);
@@ -435,10 +439,11 @@ export class WorldModel {
             if (this.coastalMask[i] && ownerGrid[i] === nid) list.push(i);
           }
         }
-        // Fallback if exclave lies outside centroid span
+        // Fallback if exclave lies outside centroid span (sparse coastalIndices scan)
         if (list.length === 0) {
-          for (let i = 0; i < ownerGrid.length; i++) {
-            if (this.coastalMask[i] && ownerGrid[i] === nid) list.push(i);
+          for (let k = 0; k < cIndices.length; k++) {
+            const ci = cIndices[k];
+            if (ownerGrid[ci] === nid) list.push(ci);
           }
         }
       }
@@ -482,7 +487,7 @@ export class WorldModel {
 
     const { width, height, defenseModifier } = this.host.map;
     const { ownerGrid, nations, buildings } = this.host;
-    const stride = width >= 2000 ? 3 : 2;
+    const stride = width >= 4000 ? 5 : width >= 2000 ? 3 : 2;
 
     // Pre-collect bunkers/SAMs per nation for fast bunkerCoverage calculation
     const bunkerR = this.host.getSlotRadius('bunker');

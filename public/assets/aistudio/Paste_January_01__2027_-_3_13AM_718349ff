@@ -1,0 +1,762 @@
+# MASTER PROMPT: HIERARCHICAL MULTI-TIER AI ARCHITECTURE
+## WORLD CONQUEST BLITZ — LIGHTWEIGHT NATION AI, EVENT-DRIVEN STRATEGIC INTELLIGENCE AND LATE-GAME ADVANCED AI
+
+## 1. OBJECTIVE
+
+I want to fundamentally optimize how AI-controlled nations make decisions in World Conquest Blitz.
+
+Currently, the game has numerous nations whose AI systems perform relatively expensive decision-making operations. As a result, large maps, simultaneous wars, and especially the end of the protection period can create substantial computational overhead.
+
+I want to introduce a sophisticated hierarchical AI architecture.
+
+The central idea:
+
+**Most nations should use lightweight, intelligent behavioural rules for most of the game. Expensive strategic AI should only be activated when strategically justified, particularly for the remaining major powers during the late game.**
+
+This should dramatically reduce unnecessary AI computation without making nations passive, unintelligent, repetitive, or unrealistic.
+
+I do NOT want to remove AI behaviour.
+
+I want to allocate different levels of intelligence to different nations and situations according to their strategic importance.
+
+The objective is to make the game more performant while maintaining an enjoyable, competitive, believable, and strategically rich world.
+
+---
+
+# 2. NON-NEGOTIABLE GAMEPLAY PRESERVATION
+
+Before implementing anything, understand the existing AI and simulation architecture.
+
+Preserve:
+
+- Existing war mechanics.
+- Existing territorial expansion mechanics.
+- Expansion speeds.
+- Troop growth.
+- Military allocation.
+- Battle mechanics.
+- Territorial capture.
+- Nation elimination.
+- Boat invasions.
+- Diplomacy.
+- Economic systems.
+- Defensive behaviour.
+- Protection timer behaviour.
+- Classic mode.
+- Advanced mode.
+- Victory conditions.
+- Existing gameplay settings.
+
+Do not change the fundamental rules of how the game works.
+
+Do not reduce troop counts.
+
+Do not artificially slow down territorial expansion.
+
+Do not remove simultaneous wars.
+
+Do not reduce the number of AI-controlled nations.
+
+Do not reduce the number of active expansion waves.
+
+Do not make nations passive to save processing resources.
+
+Do not disable diplomacy or naval invasions.
+
+Do not modify existing military or economic formulas unnecessarily.
+
+**The objective is to change how efficiently AI decisions are calculated, not to change the underlying simulation mechanics.**
+
+There is an important distinction between AI decision-making and the execution of gameplay.
+
+Troop movement, battles, territorial expansion, ownership updates, and other essential simulation processes must continue using their existing intended timing and mechanics.
+
+Only unnecessary repeated strategic calculations should be reduced or intelligently scheduled.
+
+---
+
+# 3. INTRODUCE THREE LEVELS OF AI INTELLIGENCE
+
+Implement the following architecture.
+
+## TIER 1: LIGHTWEIGHT BEHAVIOURAL AI
+
+This should be the default AI system for the vast majority of nations.
+
+It should operate throughout the game and handle ordinary national behaviour using inexpensive rules.
+
+It must be sufficiently intelligent to create interesting, believable, competitive gameplay.
+
+It must NOT simply select random enemies or randomly expand in whichever direction is available.
+
+### A. Defensive behaviour
+
+Every nation should maintain a basic awareness of its immediate surroundings.
+
+Its lightweight AI should:
+
+- Identify neighbouring hostile nations.
+- Recognize immediate territorial threats.
+- React when its borders are being attacked.
+- Prioritize defensive responses when its survival is threatened.
+- Avoid unnecessarily exposing important borders.
+- Keep existing defensive and troop-allocation mechanics intact.
+
+When a nation is attacked, it should not blindly continue its previous expansion plan while ignoring its own survival.
+
+Defensive actions should have a higher priority than ordinary expansion opportunities.
+
+### B. Opportunistic expansion
+
+The lightweight AI should continuously follow simple, sensible expansion principles.
+
+For example:
+
+- Prefer accessible weak neighbours when attacking is strategically sensible.
+- Prefer neutral territories when they represent a good expansion opportunity.
+- Avoid repeatedly targeting inaccessible or strategically unsuitable territories.
+- Identify weak borders.
+- Prefer nearby opportunities over unnecessarily expensive distant targets.
+- Recognize when a neighbouring nation has become substantially weaker.
+- Capitalize on opportunities created by simultaneous wars.
+
+Reuse existing target-selection mechanics and scoring wherever possible.
+
+Do not arbitrarily change existing game balance or attack requirements.
+
+### C. Retaliation behaviour
+
+Introduce intelligent retaliation using inexpensive local rules.
+
+For example:
+
+When a neighbouring nation attacks a country, that country should remember the aggressor and evaluate whether retaliation is possible.
+
+If the aggressor is weak, exposed, or distracted by another war, the AI should be able to prioritize it.
+
+A nation should not automatically forgive an attacker simply because another neutral country is available.
+
+However, retaliation must still depend on existing military feasibility and gameplay rules.
+
+### D. Complete elimination of weakened neighbours
+
+This behaviour is particularly important.
+
+When a neighbouring country becomes extremely weak or vulnerable, the AI should recognize that completely eliminating it can be preferable to spreading its forces across several unrelated directions.
+
+For example:
+
+- An enemy has lost most of its territory.
+- Its remaining frontier is vulnerable.
+- It is fighting another nation.
+- Its military strength has declined.
+- There is a feasible opportunity to eliminate it.
+
+The AI should prioritize finishing that opponent when the existing combat and expansion rules make this sensible.
+
+Do not change the game's elimination mechanics.
+
+### E. Basic military awareness
+
+Lightweight AI should have a simple understanding of local strength.
+
+It should consider inexpensive indicators such as:
+
+- Relative neighbouring troop strength.
+- Local frontier conditions.
+- Current attacks.
+- Number of exposed borders.
+- Available expansion opportunities.
+- Existing military resources.
+
+Avoid complicated global military calculations for ordinary decisions.
+
+Use cached information and update it only when relevant state changes occur.
+
+### F. Avoid obviously irrational behaviour
+
+The basic AI must avoid:
+
+- Repeatedly launching futile attacks against overwhelming opponents.
+- Continuously switching targets without a meaningful reason.
+- Ignoring a major threat while pursuing an insignificant expansion.
+- Abandoning a vulnerable frontier without a strategic reason.
+- Repeatedly recalculating the same decision when nothing has changed.
+- Launching obviously invalid or redundant operations.
+
+Use the existing AI decision rules wherever possible, simplify only the computationally expensive reasoning, and preserve the underlying strategic intent.
+
+---
+
+# 4. TIER 2: ADVANCED STRATEGIC AI FOR LATE-GAME MAJOR POWERS
+
+This is the most important new feature.
+
+I want the expensive, sophisticated AI reasoning to be reserved for the strategically important surviving powers, particularly when the game reaches the late stage.
+
+### A. Activation threshold
+
+Introduce a configurable setting:
+
+`advancedAIActivationThreshold`
+
+Allow a value between:
+
+- Minimum: 7.
+- Maximum: 15.
+- Recommended default: 10.
+
+Determine the number of surviving major powers using the game's existing superpower classification, nation-ranking system, or equivalent strategic-strength information.
+
+If such a classification does not exist, implement a lightweight major-power classification using already available information, such as:
+
+- Territory size.
+- Military strength.
+- Economic strength.
+- Existing influence or superpower rank.
+
+Do not add new gameplay resources or alter the existing national strength calculations.
+
+### B. Activation condition
+
+Advanced AI should become eligible when the number of strategically relevant surviving major powers falls to or below the configured threshold.
+
+For example, with a threshold of 10:
+
+- Early game: 35 major powers. Lightweight AI dominates.
+- Intermediate game: 22 major powers. Lightweight AI continues.
+- Late game: 15 major powers. Advanced AI begins becoming relevant as the activation threshold is approached.
+- Late game: 10 major powers. Advanced strategic AI becomes available to the remaining eligible major powers.
+- Endgame: 7 major powers. Advanced AI continues operating for those powers.
+
+The exact activation should be governed by the configured threshold, not hardcoded assumptions.
+
+Small surviving nations should not automatically receive expensive advanced AI simply because they survive.
+
+### C. Individual nation activation
+
+Do NOT activate advanced AI for every remaining nation simultaneously.
+
+Activate it individually for eligible major powers using deterministic staggered scheduling.
+
+For example:
+
+When the game reaches the threshold, each eligible major power should receive its advanced strategic capability in a controlled sequence rather than causing one enormous CPU spike.
+
+The upgrade must not interrupt ongoing wars or invalidate active attacks.
+
+### D. Use advanced AI for genuinely important strategic decisions
+
+Advanced AI should handle decisions that benefit from greater reasoning complexity.
+
+These may include:
+
+- Global military positioning.
+- Multi-front war management.
+- Long-term target selection.
+- Balancing simultaneous conflicts.
+- Identifying emerging superpowers.
+- Evaluating major threats.
+- Choosing between expansion and consolidation.
+- Evaluating potential diplomatic actions.
+- Coordinating land and naval opportunities.
+- Recognizing opportunities created by major geopolitical changes.
+- Prioritizing the elimination of dangerous rival powers.
+
+Do not run all of these calculations every simulation tick.
+
+Use periodic and event-triggered reasoning.
+
+### E. Preserve the existing strategic AI logic
+
+First investigate the sophisticated AI logic already present in the project.
+
+Where possible, reuse that logic for Tier 2.
+
+Do not create an entirely separate duplicate AI implementation if the existing strategic AI can be separated into:
+
+1. Lightweight tactical execution.
+2. Expensive strategic planning.
+
+The goal is to preserve the quality of existing strategic intelligence while reducing how frequently and how widely it is executed.
+
+---
+
+# 5. TIER 3: INTELLIGENT AI DECISION SCHEDULER
+
+This layer controls when AI thinking actually occurs.
+
+Even advanced AI should NOT continuously perform expensive strategic evaluations.
+
+Introduce a lightweight priority-based AI scheduler.
+
+### A. Priority levels
+
+Organize AI decision requests into priority classes.
+
+**Priority 1: Critical survival events**
+
+Examples:
+
+- Immediate threat to national survival.
+- Major hostile invasion.
+- Imminent loss of strategically important territory.
+- Severe military vulnerability.
+
+These decisions should receive immediate attention.
+
+**Priority 2: Important strategic changes**
+
+Examples:
+
+- A major neighbouring nation becomes vulnerable.
+- A large rival is eliminated.
+- A major border situation changes.
+- A new multi-front war develops.
+- A naval invasion opportunity appears.
+- A major power rapidly expands.
+
+These should trigger reassessment soon.
+
+**Priority 3: Ordinary national decisions**
+
+Examples:
+
+- Choosing the next neighbouring target.
+- Evaluating ordinary expansion opportunities.
+- Routine military allocation.
+- Periodic diplomatic evaluation.
+
+These can be evaluated using inexpensive rules and scheduled updates.
+
+**Priority 4: Background maintenance**
+
+Examples:
+
+- Updating strategic summaries.
+- Refreshing nonurgent cached rankings.
+- Recalculating secondary candidate lists.
+- Refreshing information that does not need immediate attention.
+
+These should receive the lowest priority.
+
+### B. Event-driven reasoning
+
+Avoid making every country reconsider every decision every tick.
+
+Instead, trigger relevant AI evaluations when something important changes.
+
+Events may include:
+
+- A neighbouring country starts a war.
+- A country attacks the nation.
+- A border changes ownership.
+- A country loses substantial territory.
+- An enemy becomes vulnerable.
+- A neighbouring nation is eliminated.
+- A new land or naval route becomes relevant.
+- A major power changes its status.
+- A country's strategic situation changes meaningfully.
+
+Only update nations affected by the event.
+
+For example, when Germany captures territory from France, this should not cause every nation on the map to recompute its entire strategic plan.
+
+Prioritize Germany, France, and relevant neighbouring countries.
+
+### C. Cached strategic plans
+
+Whenever an AI nation completes an expensive strategic evaluation, store the resulting strategic plan.
+
+Reuse the plan until a meaningful change makes it invalid.
+
+For example, an AI nation may have decided:
+
+- Defend its northern border.
+- Continue its campaign against a weakened neighbour.
+- Avoid opening a second major front.
+
+Do not make it recompute the same strategic decision every tick when the situation has not changed.
+
+Invalidate or partially update the plan when relevant circumstances change.
+
+Ensure cached data cannot become stale enough to produce incorrect gameplay decisions.
+
+### D. Time-aware scheduling
+
+Distribute expensive strategic calculations over multiple simulation updates.
+
+Use a lightweight processing budget.
+
+Prioritize urgent decisions and guarantee that ordinary nations are not permanently neglected.
+
+Do not discard valid queued decisions.
+
+Do not indefinitely postpone any nation's strategic reassessment.
+
+Introduce fair scheduling and aging so lower-priority jobs eventually receive processing time.
+
+---
+
+# 6. SEPARATE STRATEGIC THINKING FROM GAMEPLAY EXECUTION
+
+This distinction is essential.
+
+The simulation engine must continue executing its essential operations with their original intended timing.
+
+AI planning and gameplay execution should be separate.
+
+For example:
+
+1. AI identifies an expansion opportunity.
+2. AI stores a valid strategic decision.
+3. The existing simulation executes the expansion through the existing mechanics.
+4. Troops, ownership, battles, waves, and territorial changes continue normally.
+
+Do not make territorial expansion wait for an expensive global strategic analysis every tick.
+
+Do not make active wars pause simply because an AI planning job is scheduled for later.
+
+Once a decision has been made and validated, the existing gameplay systems should carry it out normally.
+
+If the world changes before the action executes, revalidate the relevant assumptions.
+
+This prevents stale strategic plans from generating invalid actions.
+
+---
+
+# 7. MAKE THE AI COMPLEXITY ADAPT TO MAP SIZE AND GAME STATE
+
+The system should also consider the size of the map and the number of active nations.
+
+For example:
+
+- On compact maps, inexpensive local evaluations should be sufficient for most ordinary decisions.
+- On huge maps, avoid unnecessary global searches.
+- When many nations are alive, prioritize lightweight local behaviour.
+- As the number of surviving major powers decreases, allocate more strategic reasoning to those remaining powers.
+- When several wars are active, prioritize urgent military events.
+- When the game is relatively peaceful, reduce unnecessary strategic reevaluations.
+
+Do not introduce arbitrary gameplay difficulty changes based on map size.
+
+This is purely an internal computational scheduling system.
+
+---
+
+# 8. IMPORTANT: AVOID AI SPIKES WHEN PROTECTION ENDS
+
+The existing game suffers from severe performance problems immediately after the protection timer expires.
+
+The new AI architecture must specifically prevent a situation where hundreds of nations simultaneously begin expensive strategic thinking.
+
+When protection ends:
+
+1. All nations should remain capable of performing their existing basic gameplay actions.
+2. Lightweight local rules should handle ordinary decisions.
+3. Expensive strategic planning should be scheduled and staggered.
+4. Critical defensive situations should receive priority.
+5. Major powers should not all run heavyweight calculations in the same simulation step.
+6. Existing attack and expansion mechanics should remain operational.
+7. Queued strategic evaluations must be completed fairly.
+
+Do not simply delay every nation's first attack.
+
+Do not make the map less aggressive.
+
+Do not remove simultaneous wars.
+
+Spread computational work, not meaningful gameplay opportunities.
+
+---
+
+# 9. PERFORMANCE OPTIMIZATION REQUIREMENTS
+
+The entire purpose is to reduce AI overhead.
+
+Implement efficiently.
+
+### Reuse data structures
+
+Use reusable arrays and typed arrays where suitable.
+
+Avoid allocating new collections and temporary objects during every decision evaluation.
+
+### Cache local information
+
+Cache neighbouring nation information, frontier pixels, relevant military estimates, and candidate targets when safe.
+
+Update only affected information when ownership changes.
+
+### Avoid global scans
+
+Do not repeatedly scan the entire world to decide what one nation should do.
+
+Prefer local frontier information, spatial indexes, and cached regional summaries.
+
+### Deterministic scheduling
+
+Use deterministic per-nation scheduling and stable tie-breaking.
+
+Do not introduce uncontrolled random behavior.
+
+Preserve the existing random-number generation system as far as possible.
+
+### Fairness
+
+Every nation must retain the opportunity to make decisions.
+
+Do not allow powerful nations to monopolize all computation.
+
+Urgent survival events must receive priority, but ordinary jobs must not starve indefinitely.
+
+### No unnecessary workers
+
+Do not automatically introduce Web Workers or additional rendering architecture.
+
+Use them only if profiling shows a measurable benefit and state synchronization can be handled correctly.
+
+Prefer the simplest effective implementation.
+
+---
+
+# 10. CLASSIC AND ADVANCED MODE COMPATIBILITY
+
+Implement this system without breaking either game mode.
+
+Inspect how Classic and Advanced modes currently differ.
+
+Preserve their existing characteristics.
+
+If the two modes have different AI logic, make the tiered scheduler compatible with both rather than accidentally replacing one mode's behavior with the other's.
+
+The same tiered architecture can be shared, while individual mode-specific AI rules remain intact.
+
+Do not alter game difficulty or mode settings.
+
+---
+
+# 11. GAMEPLAY QUALITY AND AI BEHAVIOUR TESTING
+
+Do not judge the new AI system exclusively by processing speed.
+
+It must still create believable and enjoyable strategic behaviour.
+
+Test the following scenarios:
+
+**Scenario A: Early game with many nations**
+
+Check that:
+
+- Nations expand actively.
+- Nations defend themselves.
+- Weak neighbouring nations are targeted sensibly.
+- Countries respond to aggression.
+- Simultaneous wars occur naturally.
+- AI does not behave randomly or passively.
+
+**Scenario B: Several simultaneous wars**
+
+Check that:
+
+- Nations prioritize survival.
+- Nations do not forget ongoing conflicts.
+- Nations exploit weakened opponents.
+- Defensive behaviour remains active.
+- No nation becomes stuck waiting for advanced AI.
+
+**Scenario C: One nation becomes extremely weak**
+
+Check that neighbouring nations recognize the elimination opportunity.
+
+The weakened country should face realistic strategic pressure rather than being ignored.
+
+**Scenario D: Protection timer ends**
+
+Check that:
+
+- All nations become capable of acting.
+- There is no concentrated AI-processing spike.
+- Important defensive reactions are not lost.
+- AI job scheduling does not create prolonged backlogs.
+
+**Scenario E: Late game with 15 major powers**
+
+Check that advanced AI begins activating according to the configured threshold.
+
+**Scenario F: Late game with 10 major powers**
+
+Check that eligible major powers receive advanced strategic AI.
+
+**Scenario G: Endgame with 7 major powers**
+
+Check that sophisticated strategic behaviour remains active.
+
+Major powers should evaluate threats, multiple fronts, military opportunities, and geopolitical changes.
+
+Smaller surviving nations should continue operating through the lightweight system.
+
+---
+
+# 12. PERFORMANCE BENCHMARKS
+
+Compare the previous implementation with the new implementation.
+
+Use identical:
+
+- Map seeds.
+- Map dimensions.
+- Starting nations.
+- Troop counts.
+- Game modes.
+- Protection timers.
+- AI settings.
+- Simulation durations.
+
+Test:
+
+- 2160×1140 maps.
+- 3840×1968 maps.
+- The largest supported maps.
+
+Record:
+
+- Total AI processing time.
+- AI processing time per nation.
+- Average simulation-step duration.
+- P95 and P99 simulation-step duration.
+- Maximum AI processing spike.
+- Number of expensive strategic evaluations.
+- Number of lightweight evaluations.
+- Number of queued strategic jobs.
+- Average queue waiting time.
+- Number of urgent events handled.
+- FPS and frame-time stability.
+- Memory usage.
+
+Compare the early game, protection expiration, midgame, and late game separately.
+
+The early game should show particularly substantial reductions in unnecessary strategic calculations.
+
+The late game should retain strategic intelligence while avoiding simultaneous expensive calculations.
+
+---
+
+# 13. IMPORTANT IMPLEMENTATION SAFETY
+
+Before making changes:
+
+1. Inspect the complete current AI architecture.
+2. Identify which decisions are expensive.
+3. Identify which existing rules can be reused as lightweight behaviours.
+4. Identify the current nation-ranking and superpower systems.
+5. Identify the existing simulation scheduling mechanism.
+6. Understand how AI decisions cause attacks and expansion.
+7. Identify shared logic between Classic and Advanced modes.
+
+Do not assume that the expensive AI functions are all unnecessary.
+
+Separate strategic calculations from essential gameplay operations.
+
+Do not remove functioning logic until an equivalent replacement exists.
+
+Do not rewrite the entire AI engine unnecessarily.
+
+Do not introduce a new dependency without a compelling reason.
+
+Implement the smallest effective architectural change.
+
+---
+
+# 14. IMPLEMENTATION ORDER
+
+Implement in this sequence:
+
+**Phase 1: AI audit**
+
+Profile and categorize existing AI operations into lightweight decisions, strategic decisions, and essential gameplay execution.
+
+**Phase 2: Lightweight behavioural AI**
+
+Implement inexpensive local rules for routine national behaviour.
+
+Preserve important existing defensive, offensive, and expansion behaviour.
+
+**Phase 3: Strategic AI separation**
+
+Separate expensive strategic planning from routine action execution.
+
+Preserve the sophisticated existing decision logic for reuse.
+
+**Phase 4: Late-game advanced AI**
+
+Implement the configurable 7–15 major-power activation threshold.
+
+Use 10 as the default.
+
+Activate advanced intelligence individually and in a staggered manner for eligible major powers.
+
+**Phase 5: Priority scheduler**
+
+Introduce event-driven evaluation, urgency levels, caching, fair scheduling, and backlog management.
+
+**Phase 6: Performance optimization**
+
+Ensure the lightweight system avoids global scans and unnecessary allocations.
+
+**Phase 7: Testing and benchmarking**
+
+Run early-game, midgame, protection-end, and late-game scenarios.
+
+Test both Classic and Advanced modes.
+
+Fix gameplay and performance regressions.
+
+---
+
+# 15. FINAL ACCEPTANCE CRITERIA
+
+The task is complete only when:
+
+- Most nations use lightweight behavioural AI.
+- Nations continue expanding actively.
+- Nations defend themselves intelligently.
+- Nations respond to aggression.
+- Weakened neighbours are targeted sensibly.
+- The AI does not become random or passive.
+- Expensive strategic reasoning is no longer performed unnecessarily.
+- The advanced AI activates for major powers when the configured threshold is reached.
+- The default threshold is 10 and is configurable between 7 and 15.
+- Small surviving nations do not unnecessarily consume heavyweight AI resources.
+- Strategic decisions are event-driven and cached where appropriate.
+- Urgent decisions receive processing priority.
+- No valid AI jobs are silently discarded.
+- AI does not suffer indefinite scheduling delays.
+- Protection expiration does not trigger one enormous AI-processing burst.
+- Classic and Advanced modes remain functional.
+- Existing game mechanics remain unchanged.
+- No unnecessary reduction in expansion, wars, or military activity occurs.
+- No significant visual degradation occurs.
+- Production builds and tests pass.
+
+---
+
+# 16. FINAL DIRECTIVE
+
+Actually implement this architecture in the existing project.
+
+Do not stop at a proposal or a technical explanation.
+
+The result should be a game in which hundreds of nations can behave independently and intelligently without every nation continuously running expensive strategic calculations.
+
+The majority of nations should use inexpensive, sensible behavioural rules.
+
+The remaining major powers should gradually receive more sophisticated intelligence as the world progresses toward the endgame.
+
+Advanced AI should think when important strategic decisions require it, not waste processing resources repeatedly reconsidering unchanged situations.
+
+**I want an efficient, convincing, living geopolitical simulation, not a collection of computationally expensive AI agents all trying to think simultaneously.**
+
+Preserve the game's strategic depth, active expansion, territorial competition, simultaneous wars, and overall gameplay identity.
+
+After implementing, provide the actual before-and-after profiling results and explicitly identify any behavioural differences introduced by the new AI architecture.

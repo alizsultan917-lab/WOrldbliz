@@ -551,8 +551,16 @@ export const DiplomacyModal: React.FC<{
                     const prof = sim.diplomacy.getProfile(n.id);
                     const rel = sim.diplomacy.getRelation(n.id, player.id);
                     const isAlly = player.allies.includes(n.id);
+                    const allyRem = isAlly ? sim.getAllianceRemainingWith(n.id) : null;
+                    const canRenew = isAlly && sim.canRenewAllianceWith(n.id);
                     const hasPeace = sim.hasPeaceTreatyWith(n.id);
                     const peaceRem = sim.getPeaceRemainingWith(n.id);
+                    const formatRem = (s: number) => {
+                      const ceil = Math.max(0, Math.ceil(s));
+                      const m = Math.floor(ceil / 60);
+                      const sec = ceil % 60;
+                      return m > 0 ? `${m}:${String(sec).padStart(2, '0')}` : `${sec}s`;
+                    };
                     return (
                       <div
                         key={n.id}
@@ -569,7 +577,15 @@ export const DiplomacyModal: React.FC<{
                           <div>
                             <div className="font-bold text-white leading-tight flex items-center gap-1.5">
                               <span>{n.name}</span>
-                              {isAlly && <span className="text-[10px] text-emerald-400 font-semibold">(Ally)</span>}
+                              {isAlly && (
+                                <span
+                                  className={`text-[10px] font-semibold font-mono-num ${
+                                    allyRem !== null && allyRem <= 50 ? 'text-amber-300' : 'text-emerald-400'
+                                  }`}
+                                >
+                                  {allyRem !== null ? `(Ally · ${formatRem(allyRem)})` : '(Ally)'}
+                                </span>
+                              )}
                               {hasPeace && (
                                 <span className="text-[10px] font-mono-num text-sky-300 font-semibold">
                                   ({peaceRem > 0 ? `Truce ${Math.ceil(peaceRem)}s` : 'Peace Pact'})
@@ -597,6 +613,26 @@ export const DiplomacyModal: React.FC<{
                             </span>
                           )}
                           <span className="capitalize text-slate-400">{rel.status}</span>
+                          {isAlly && allyRem !== null && (
+                            <button
+                              disabled={!canRenew}
+                              onClick={() => {
+                                if (sim.renewAllianceWith(n.id)) onAction();
+                              }}
+                              title={
+                                canRenew
+                                  ? 'Renew alliance for another full term'
+                                  : `Renewal opens in the final 50s (${Math.max(1, Math.ceil(allyRem - 50))}s left)`
+                              }
+                              className={`px-2 py-0.5 rounded border text-[10px] font-sans font-bold whitespace-nowrap ${
+                                canRenew
+                                  ? 'bg-emerald-600 hover:bg-emerald-500 border-emerald-300/70 text-white cursor-pointer'
+                                  : 'bg-slate-800/80 border-slate-700 text-slate-500 cursor-not-allowed'
+                              }`}
+                            >
+                              {canRenew ? 'Renew Alliance' : `Renew in ${Math.max(1, Math.ceil(allyRem - 50))}s`}
+                            </button>
+                          )}
                           {hasPeace && (
                             <button
                               onClick={() => {

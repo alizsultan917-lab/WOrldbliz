@@ -109,6 +109,7 @@ export interface StrategicContext {
   isAllyWith: (aId: number, bId: number) => boolean;
   prevDecision?: NationAIDecisionTrace;
   randomJitter?: number; // small -4..+4 tie-breaker (never overrides safety!)
+  cachedLeader?: DiplomacyNationState | null;
 }
 
 /**
@@ -299,7 +300,17 @@ export function evaluateStrategicDecision(ctx: StrategicContext): NationAIDecisi
   const allocation = computeArmyAllocation(nation, profile, threatenedStrength, frontCount);
 
   const myShare = nation.pixels / Math.max(1, totalLandPixels);
-  const leader = allNations.filter((x): x is DiplomacyNationState => Boolean(x?.alive)).sort((a, b) => b.pixels - a.pixels)[0];
+  let leader: DiplomacyNationState | undefined = ctx.cachedLeader ?? undefined;
+  if (leader === undefined) {
+    let bestPx = -1;
+    for (let i = 0; i < allNations.length; i++) {
+      const x = allNations[i];
+      if (x?.alive && x.pixels > bestPx) {
+        bestPx = x.pixels;
+        leader = x;
+      }
+    }
+  }
   const leaderShare = leader ? leader.pixels / Math.max(1, totalLandPixels) : 0;
 
   const strongestFoe = activeFoes[0] || null;

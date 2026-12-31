@@ -5,13 +5,24 @@ import {
   BLITZ_GROWTH_CONFIG,
   BLITZ_PROTECTION_BY_DIFFICULTY,
   BLITZ_SIM_CONFIG,
+  DEFAULT_ECONOMY_TUNING,
   DEFAULT_EXPANSION_CONTROLS,
   EXPANSION_DESIGNS,
+  sanitizeAdvancedAIThreshold,
+  sanitizeEconomyTuning,
 } from '../config/blitzConfig';
 import { generateBlitzMap, lonLatToPixel } from './blitzMap';
 import { AttackMinHeap, waveCellNoise } from './attackHeap';
 import { DiplomacyEngine } from './diplomacy/diplomacyEngine';
 import { tileCost, WorldModel, type TileCostOut } from './ai/worldModel';
+import { LightweightAIEngine, type LightweightBorderNeighbor, type LightweightPlanDecision } from './ai/lightweightAI';
+import {
+  AIDecisionScheduler,
+  AIPriority,
+  type AISchedulerJob,
+  type AISchedulerMetrics,
+} from './ai/aiScheduler';
+import type { NationAIDecisionTrace } from './diplomacy/strategicAI';
 import {
   AdvancedStrategicAI,
   getDoctrineModifiers,
@@ -27,6 +38,12 @@ import {
 import { SeaRouter } from './seaRoutes';
 import { SeededRNG } from './rng';
 import { soundEngine } from './sound';
+import { getPlayableFantasyFactions, FANTASY_FACTION_BY_ID } from '../data/fantasy/factions';
+import { FANTASY_SCENARIO_BY_ID } from '../data/fantasy/scenarios';
+import { FANTASY_NEUTRAL_CLAN_ZONES } from '../data/fantasy/neutralClans';
+import { FantasyWorldEngine } from './fantasy/fantasyEngine';
+import { decodeOwnerGridRle, encodeOwnerGridRle } from './fantasy/fantasyStorage';
+import type { FantasySaveSnapshot } from '../types/fantasy';
 import type {
   AidTransferToast,
   CoalitionContributionRule,
@@ -44,6 +61,7 @@ import type {
   BoatUnit,
   BuildingSlotId,
   CaptureTrailDot,
+  EconomyTuningConfig,
   ExpansionControlsConfig,
   ExpansionDesignId,
   ExpansionWave,
@@ -77,6 +95,23 @@ export class BlitzSimulation {
   public scorchTimer: Float32Array;
   public dirtyPixels: number[] = [];
   public dirtyFull = true;
+  public readonly dirtyChunkSize = 128;
+  public readonly dirtyChunksX: number;
+  public readonly dirtyChunksY: number;
+  public dirtyChunkFlags: Uint8Array;
+  public dirtyChunkMinX: Uint16Array;
+  public dirtyChunkMinY: Uint16Array;
+  public dirtyChunkMaxX: Uint16Array;
+  public dirtyChunkMaxY: Uint16Array;
+  public dirtyChunkQueue: Int32Array;
+  public dirtyChunkCount = 0;
+  public mapRevision = 1;
+  private readonly blkSize = 32;
+  private readonly blkW: number;
+  private readonly blkH: number;
+  private blockMaskLo: Uint32Array;
+  private blockMaskHi: Uint32Array;
+  private blockSpecialMask: Uint8Array;
 
   public stage: GameStage = 'CHOOSING_START';
   public preMatchCountdown = 5.0;
@@ -112,6 +147,8 @@ export class BlitzSimulation {
   public eventTimer = 55;
   public supplyDropTimer = 45;
   public emergencyTroopsCooldownRemaining = 0;
+  public emergencyTroopsUses = 0;
+  public economyTuning: EconomyTuningConfig = { ...DEFAULT_ECONOMY_TUNING };
 
   public winnerId: number | null = null;
   public winReason: string | null = null;
@@ -126,18 +163,34 @@ export class BlitzSimulation {
   public diplomacy: DiplomacyEngine;
   public seaRouter: SeaRouter;
   public worldModel!: WorldModel;
+  public fantasy: FantasyWorldEngine | null = null;
+  private fantasyFactionIdByNationId: Map<number, string> = new Map();
   private tileCostScratch: TileCostOut = { troopCost: 0, defenderLoss: 0 };
   private buildingAtCell: Map<number, PlacedBuilding> = new Map();
-  private waveQueues: Map<number, { heap: AttackMinHeap; seen: Set<number> }> = new Map();
+  private waveQueues: Map<number, { heap: AttackMinHeap; seen: Set<number>; pocketSeeds?: number[] }> = new Map();
+  private holePassTick = 0;
   private heapPopOut = { cell: 0, priority: 0, depth: 0 };
   private directionalWars: Map<string, number> = new Map(); // "${attackerId}>${defenderId}" -> lastTimestamp
   private lastCellLostTime: Map<number, number> = new Map(); // defenderId -> last cell loss timestamp
   private pendingDeaths: Map<number, number> = new Map(); // deadNationId -> killerId (-1 if none)
   private suppressSetOwnerDeath = false;
+  public pendingAttackWarnings: Array<{
+    attackerId: number;
+    attackerName: string;
+    attackerColor: string;
+    tx: number;
+    ty: number;
+    percent: number;
+    kind: 'land' | 'naval';
+    launchAt: number;
+    warnedAt: number;
+  }> = [];
+  private lastWarnedAttackLaunch: Map<number, number> = new Map(); // attackerId -> elapsedSeconds
+  private playerAttackedNations: Set<number> = new Set(); // nations attacked by the player (no 10s warning needed)
+  private readonly attackWarningLeadSec = 10;
   private rng: SeededRNG;
   private nextId = 1;
   private econTimer = 0;
-  private aiTickTimer = 0;
   private diploTickTimer = 0;
   private worldModelTimer = 0;
   private advancedAIState: {
@@ -145,6 +198,20 @@ export class BlitzSimulation {
     modeTag: 'advanced';
     engine: AdvancedStrategicAI;
   } | null = null;
+  public advancedAIActivationThreshold: number;
+  public readonly lightweightAI = new LightweightAIEngine();
+  public readonly aiScheduler = new AIDecisionScheduler();
+  private tier2ActiveNations = new Set<number>();
+  private eligibleMajorPowers = new Set<number>();
+  private survivingMajorPowerCount = 0;
+  private lastClassifiedAliveCount = -1;
+  private majorPowerClassifyTimer = 0;
+  private nextTier2PromotionAt = 0;
+  private lastLossAlertPx: Map<number, number> = new Map();
+  private readonly drainedJobsScratch: AISchedulerJob[] = [];
+  private readonly lwNeighborsScratch: LightweightBorderNeighbor[] = [];
+  private cachedBuildCountByOwner: Map<number, number> = new Map();
+  private cachedBuildCountAt = -999;
   private inInstantReact = false;
   private aiLastReinforceTime: Map<number, number> = new Map();
   private aiLastMissileTime: Map<number, number> = new Map();
@@ -157,6 +224,11 @@ export class BlitzSimulation {
   private lccVisited: Uint8Array = new Uint8Array(0);
   private lccQueue: Int32Array = new Int32Array(0);
   private freeCompSize: Int32Array = new Int32Array(0);
+  private pocketStamp: Int32Array = new Int32Array(0);
+  private pocketStampToken = 0;
+  private pocketBfsQueue: Int32Array = new Int32Array(512);
+  private capturedThisTick: number[] = [];
+  private holeSealQueue: Int32Array = new Int32Array(65536);
   private freeLandClusters: Array<{ x: number; y: number; pixels: number; shorePoints: Array<[number, number]> }> = [];
   private freeCompTimer = 0;
   private darkHorseTimer = 38;
@@ -176,14 +248,16 @@ export class BlitzSimulation {
   private landmassInitialized = false;
   private uiNotify?: () => void;
 
-  constructor(config: BlitzConfig, uiNotify?: () => void) {
+  constructor(config: BlitzConfig, uiNotify?: () => void, preloadedMap?: BlitzMapData) {
     const mode: GameplayMode = config.gameplayMode === 'advanced' ? 'advanced' : 'classic';
     this.gameplayMode = mode;
+    this.advancedAIActivationThreshold = sanitizeAdvancedAIThreshold(config.advancedAIActivationThreshold);
     this.expansionDesign = config.expansionDesign ?? 'balanced_tide';
     this.expansionControls = {
       ...DEFAULT_EXPANSION_CONTROLS,
       ...(config.expansionControls ?? {}),
     };
+    this.economyTuning = sanitizeEconomyTuning(config.economyTuning ?? config.fantasyConfig?.economyTuning);
     if (typeof config.autoExpand === 'boolean') {
       this.autoExpand = config.autoExpand;
     }
@@ -193,8 +267,10 @@ export class BlitzSimulation {
     this.config = {
       ...config,
       gameplayMode: mode,
+      advancedAIActivationThreshold: this.advancedAIActivationThreshold,
       expansionDesign: this.expansionDesign,
       expansionControls: { ...this.expansionControls },
+      economyTuning: { ...this.economyTuning },
       autoExpand: this.autoExpand,
       sendPercent: this.sendPercent,
     };
@@ -208,11 +284,26 @@ export class BlitzSimulation {
         : null;
     this.uiNotify = uiNotify;
     this.rng = new SeededRNG(config.seed + 1337);
-    this.map = generateBlitzMap(config.mapRegion, config.worldSize, config.seed);
+    this.map = preloadedMap ?? generateBlitzMap(config.mapRegion, config.worldSize, config.seed);
     const seaCell = Math.max(4, Math.round(this.map.width / 260));
     this.seaRouter = new SeaRouter(this.map, seaCell);
 
     const total = this.map.width * this.map.height;
+    this.dirtyChunksX = Math.ceil(this.map.width / this.dirtyChunkSize);
+    this.dirtyChunksY = Math.ceil(this.map.height / this.dirtyChunkSize);
+    const totalChunks = this.dirtyChunksX * this.dirtyChunksY;
+    this.dirtyChunkFlags = new Uint8Array(totalChunks);
+    this.dirtyChunkMinX = new Uint16Array(totalChunks);
+    this.dirtyChunkMinY = new Uint16Array(totalChunks);
+    this.dirtyChunkMaxX = new Uint16Array(totalChunks);
+    this.dirtyChunkMaxY = new Uint16Array(totalChunks);
+    this.dirtyChunkQueue = new Int32Array(totalChunks);
+    this.blkW = Math.ceil(this.map.width / this.blkSize);
+    this.blkH = Math.ceil(this.map.height / this.blkSize);
+    const blkTotal = this.blkW * this.blkH;
+    this.blockMaskLo = new Uint32Array(blkTotal);
+    this.blockMaskHi = new Uint32Array(blkTotal);
+    this.blockSpecialMask = new Uint8Array(blkTotal);
     this.ownerGrid = new Int16Array(total);
     this.scorchTimer = new Float32Array(total);
     this.lccStride = Math.max(3, Math.floor(this.map.width / 320));
@@ -221,12 +312,21 @@ export class BlitzSimulation {
     this.lccVisited = new Uint8Array(this.lccW * this.lccH);
     this.lccQueue = new Int32Array(this.lccW * this.lccH);
     this.freeCompSize = new Int32Array(this.lccW * this.lccH);
+    this.pocketStamp = new Int32Array(total);
+    this.pocketStampToken = 0;
     for (let i = 0; i < total; i++) {
-      this.ownerGrid[i] = this.map.terrain[i] === 0 ? OWNER_OCEAN : OWNER_FREE;
+      const ov = this.map.terrain[i] === 0 ? OWNER_OCEAN : OWNER_FREE;
+      this.ownerGrid[i] = ov;
+      if (ov === OWNER_FREE) {
+        const x = i % this.map.width;
+        const y = (i / this.map.width) | 0;
+        this.blockSpecialMask[(y >> 5) * this.blkW + (x >> 5)] |= 1;
+      }
     }
 
     // Protection timer scaled by difficulty (from centralized config)
     this.protectionRemaining = BLITZ_PROTECTION_BY_DIFFICULTY[config.difficulty] ?? 180;
+    const isClassicAllianceRules = mode === 'classic' && config.universeMode !== 'fantasy';
 
     this.diplomacy = new DiplomacyEngine(
       config.seed,
@@ -260,6 +360,10 @@ export class BlitzSimulation {
           this.addNews(evt.message, evt.tone, init?.x, init?.y, 'player');
           if (evt.type === 'alliance_violated') {
             this.showBanner('Treaty Betrayed', evt.message, 'purple', 3.4);
+          } else if (evt.type === 'alliance_renewed') {
+            this.showBanner('Alliance Renewed', evt.message, 'gold', 3.0);
+          } else if (evt.type === 'alliance_expired') {
+            this.showBanner('Alliance Expired', evt.message, 'purple', 3.0);
           }
         },
         onPlayerProposal: () => {
@@ -289,6 +393,12 @@ export class BlitzSimulation {
           this.uiNotify?.();
         },
         onlyPlayerCanSendTroops: true,
+        onlyPlayerCanBreakAlliance: isClassicAllianceRules,
+        getAllianceDurationSec: () =>
+          isClassicAllianceRules
+            ? Math.max(60, Math.min(900, Math.round(this.config.allianceDurationSec ?? 180)))
+            : null,
+        allianceRenewalWindowSec: 50,
       },
       {
         enabled: config.diplomacyRandomnessEnabled ?? true,
@@ -296,13 +406,96 @@ export class BlitzSimulation {
       }
     );
 
-    this.spawnLandmarks();
-    this.spawnNations();
-    this.spawnTribes();
+    const isFantasy = config.universeMode === 'fantasy' && !!config.fantasyConfig && !!preloadedMap;
+    if (isFantasy && config.fantasyConfig) {
+      this.fantasy = new FantasyWorldEngine(config.fantasyConfig, {
+        getMapWidth: () => this.map.width,
+        getMapHeight: () => this.map.height,
+        getTotalLandPixels: () => this.map.totalLandPixels,
+        getElapsedSeconds: () => this.elapsedSeconds,
+        getNations: () => this.nations,
+        getPlayerId: () => this.playerId,
+        getBuildings: () => this.buildings,
+        getOwnerAt: (x, y) => {
+          const cx = Math.max(0, Math.min(this.map.width - 1, Math.floor(x)));
+          const cy = Math.max(0, Math.min(this.map.height - 1, Math.floor(y)));
+          return this.ownerGrid[cy * this.map.width + cx];
+        },
+        getTerrainAt: (x, y) => {
+          const cx = Math.max(0, Math.min(this.map.width - 1, Math.floor(x)));
+          const cy = Math.max(0, Math.min(this.map.height - 1, Math.floor(y)));
+          return this.map.terrain[cy * this.map.width + cx];
+        },
+        spawnExplosion: (x, y, radius, color, text) => {
+          this.explosions.push({
+            id: this.nextId++,
+            x,
+            y,
+            radius,
+            age: 0,
+            duration: 1.1,
+            color,
+            text,
+          });
+        },
+        spawnWhiteWalkerNation: () => this.spawnWhiteWalkerNation(),
+        damageNationAt: (targetNationId, x, y, radius, troopDmg, attackerId) =>
+          this.damageNationAt(targetNationId, x, y, radius, troopDmg, attackerId),
+        onDiplomacyAlliance: (aId, bId) => {
+          const a = this.nations[aId];
+          const b = this.nations[bId];
+          if (!a || !b || !a.alive || !b.alive) return;
+          if (!a.allies.includes(bId)) a.allies.push(bId);
+          if (!b.allies.includes(aId)) b.allies.push(aId);
+          const ra = this.diplomacy.getRelation(aId, bId);
+          const rb = this.diplomacy.getRelation(bId, aId);
+          ra.trust = Math.min(100, ra.trust + 35);
+          rb.trust = Math.min(100, rb.trust + 35);
+          ra.hostility = Math.max(0, ra.hostility - 45);
+          rb.hostility = Math.max(0, rb.hostility - 45);
+          ra.status = 'allied';
+          rb.status = 'allied';
+        },
+        onDiplomacyHostility: (aId, bId) => {
+          const ra = this.diplomacy.getRelation(aId, bId);
+          const rb = this.diplomacy.getRelation(bId, aId);
+          ra.hostility = Math.min(100, ra.hostility + 60);
+          rb.hostility = Math.min(100, rb.hostility + 60);
+          ra.trust = Math.max(0, ra.trust - 30);
+          rb.trust = Math.max(0, rb.trust - 30);
+        },
+        onBoostTrust: (aId, bId, amount) => {
+          const ra = this.diplomacy.getRelation(aId, bId);
+          const rb = this.diplomacy.getRelation(bId, aId);
+          ra.trust = Math.max(0, Math.min(100, ra.trust + amount));
+          rb.trust = Math.max(0, Math.min(100, rb.trust + amount));
+        },
+        onBanner: (title, subtitle, tone, dur = 3.8) => this.showBanner(title, subtitle, tone, dur),
+        onCampaignVictory: (reason) => {
+          if (this.stage === 'PLAYING' && this.winnerId === null) {
+            this.winnerId = this.playerId;
+            this.winReason = reason;
+            this.stage = 'GAME_OVER';
+            soundEngine.playVictory();
+            this.uiNotify?.();
+          }
+        },
+        onNotify: () => this.uiNotify?.(),
+      });
+      this.spawnFantasyNations();
+      this.spawnFantasyNeutralClans();
+    } else {
+      this.spawnLandmarks();
+      this.spawnNations();
+      this.spawnTribes();
+    }
     this.initLandmassTracking();
     this.recomputeAllLabelAnchors();
     this.recomputeFreeLandComponents();
     this.diplomacy.initNations(this.nations);
+    if (this.fantasy) {
+      this.fantasy.initializeWorld(this.nations, this.fantasyFactionIdByNationId);
+    }
     this.worldModel = new WorldModel({
       map: this.map,
       config: this.config,
@@ -394,6 +587,7 @@ export class BlitzSimulation {
       });
     }
     this.initMissions();
+    this.updateMajorPowerClassification();
     this.dirtyFull = true;
   }
 
@@ -519,6 +713,15 @@ export class BlitzSimulation {
   public cancelHostilities(aId: number, bId: number): void {
     this.directionalWars.delete(this.dirWarKey(aId, bId));
     this.directionalWars.delete(this.dirWarKey(bId, aId));
+    if (aId === this.playerId) {
+      this.playerAttackedNations.delete(bId);
+      this.lastWarnedAttackLaunch.delete(bId);
+      this.pendingAttackWarnings = this.pendingAttackWarnings.filter((w) => w.attackerId !== bId);
+    } else if (bId === this.playerId) {
+      this.playerAttackedNations.delete(aId);
+      this.lastWarnedAttackLaunch.delete(aId);
+      this.pendingAttackWarnings = this.pendingAttackWarnings.filter((w) => w.attackerId !== aId);
+    }
 
     // 1. Recall both sides' active waves through returningTroops
     for (let wi = this.waves.length - 1; wi >= 0; wi--) {
@@ -836,7 +1039,7 @@ export class BlitzSimulation {
     return true;
   }
 
-  private showBanner(title: string, subtitle: string, tone: 'gold' | 'green' | 'purple', duration = 3.6): void {
+  public showBanner(title: string, subtitle: string, tone: 'gold' | 'green' | 'purple', duration = 3.6): void {
     this.banner = { title, subtitle, tone, timer: duration };
   }
 
@@ -1043,16 +1246,160 @@ export class BlitzSimulation {
     n.sumY += y;
   }
 
+  private markBlockOwner(idx: number, owner: number): void {
+    const x = idx % this.map.width;
+    const y = (idx / this.map.width) | 0;
+    const bIdx = (y >> 5) * this.blkW + (x >> 5);
+    if (owner >= 0) {
+      if (owner < 32) this.blockMaskLo[bIdx] |= 1 << owner;
+      else if (owner < 64) this.blockMaskHi[bIdx] |= 1 << (owner - 32);
+    } else if (owner === OWNER_FREE || owner === OWNER_SCORCHED) {
+      this.blockSpecialMask[bIdx] |= 1;
+    } else if (owner <= -10) {
+      this.blockSpecialMask[bIdx] |= 2;
+    }
+  }
+
+  private blockHasOwner(bIdx: number, owner: number): boolean {
+    if (owner >= 0) {
+      if (owner < 32) return (this.blockMaskLo[bIdx] & (1 << owner)) !== 0;
+      if (owner < 64) return (this.blockMaskHi[bIdx] & (1 << (owner - 32))) !== 0;
+      return true;
+    }
+    if (owner === OWNER_FREE || owner === OWNER_SCORCHED) {
+      return (this.blockSpecialMask[bIdx] & 1) !== 0;
+    }
+    if (owner <= -10) {
+      return (this.blockSpecialMask[bIdx] & 2) !== 0;
+    }
+    return true;
+  }
+
+  private blockOrNbrHasOwner(bx: number, by: number, owner: number): boolean {
+    if (owner >= 64) return true;
+    const nx0 = bx > 0 ? bx - 1 : 0;
+    const nx1 = bx < this.blkW - 1 ? bx + 1 : this.blkW - 1;
+    const ny0 = by > 0 ? by - 1 : 0;
+    const ny1 = by < this.blkH - 1 ? by + 1 : this.blkH - 1;
+    if (owner >= 0) {
+      if (owner < 32) {
+        const bit = 1 << owner;
+        for (let yy = ny0; yy <= ny1; yy++) {
+          const row = yy * this.blkW;
+          for (let xx = nx0; xx <= nx1; xx++) {
+            if ((this.blockMaskLo[row + xx] & bit) !== 0) return true;
+          }
+        }
+        return false;
+      }
+      const bit = 1 << (owner - 32);
+      for (let yy = ny0; yy <= ny1; yy++) {
+        const row = yy * this.blkW;
+        for (let xx = nx0; xx <= nx1; xx++) {
+          if ((this.blockMaskHi[row + xx] & bit) !== 0) return true;
+        }
+      }
+      return false;
+    }
+    const specBit = owner <= -10 ? 2 : 1;
+    for (let yy = ny0; yy <= ny1; yy++) {
+      const row = yy * this.blkW;
+      for (let xx = nx0; xx <= nx1; xx++) {
+        if ((this.blockSpecialMask[row + xx] & specBit) !== 0) return true;
+      }
+    }
+    return false;
+  }
+
+  private clearNationBlockBits(id: number): void {
+    if (id < 0 || id >= 64) return;
+    if (id < 32) {
+      const mask = ~(1 << id);
+      for (let b = 0; b < this.blockMaskLo.length; b++) this.blockMaskLo[b] &= mask;
+    } else {
+      const mask = ~(1 << (id - 32));
+      for (let b = 0; b < this.blockMaskHi.length; b++) this.blockMaskHi[b] &= mask;
+    }
+  }
+
+  private rebuildBlockMasks(): void {
+    this.blockMaskLo.fill(0);
+    this.blockMaskHi.fill(0);
+    this.blockSpecialMask.fill(0);
+    const { width, height } = this.map;
+    for (let y = 0; y < height; y++) {
+      const row = y * width;
+      const bRow = (y >> 5) * this.blkW;
+      for (let x = 0; x < width; x++) {
+        const ov = this.ownerGrid[row + x];
+        if (ov === OWNER_OCEAN) continue;
+        const bIdx = bRow + (x >> 5);
+        if (ov >= 0) {
+          if (ov < 32) this.blockMaskLo[bIdx] |= 1 << ov;
+          else if (ov < 64) this.blockMaskHi[bIdx] |= 1 << (ov - 32);
+        } else if (ov === OWNER_FREE || ov === OWNER_SCORCHED) {
+          this.blockSpecialMask[bIdx] |= 1;
+        } else if (ov <= -10) {
+          this.blockSpecialMask[bIdx] |= 2;
+        }
+      }
+    }
+  }
+
+  private markDirtyBox(x0: number, y0: number, x1: number, y1: number, mode: 1 | 2): void {
+    const cs = this.dirtyChunkSize;
+    const cxs = this.dirtyChunksX;
+    const cx0 = (x0 / cs) | 0;
+    const cy0 = (y0 / cs) | 0;
+    const cx1 = (x1 / cs) | 0;
+    const cy1 = (y1 / cs) | 0;
+    for (let cy = cy0; cy <= cy1; cy++) {
+      const chunkY0 = cy * cs;
+      const chunkY1 = Math.min(this.map.height - 1, chunkY0 + cs - 1);
+      const ly0 = y0 > chunkY0 ? y0 : chunkY0;
+      const ly1 = y1 < chunkY1 ? y1 : chunkY1;
+      for (let cx = cx0; cx <= cx1; cx++) {
+        const chunkX0 = cx * cs;
+        const chunkX1 = Math.min(this.map.width - 1, chunkX0 + cs - 1);
+        const lx0 = x0 > chunkX0 ? x0 : chunkX0;
+        const lx1 = x1 < chunkX1 ? x1 : chunkX1;
+        const cIdx = cy * cxs + cx;
+        const prevFlag = this.dirtyChunkFlags[cIdx];
+        if (prevFlag === 0) {
+          this.dirtyChunkFlags[cIdx] = mode;
+          this.dirtyChunkMinX[cIdx] = lx0;
+          this.dirtyChunkMaxX[cIdx] = lx1;
+          this.dirtyChunkMinY[cIdx] = ly0;
+          this.dirtyChunkMaxY[cIdx] = ly1;
+          this.dirtyChunkQueue[this.dirtyChunkCount++] = cIdx;
+        } else {
+          if (mode > prevFlag) this.dirtyChunkFlags[cIdx] = mode;
+          if (lx0 < this.dirtyChunkMinX[cIdx]) this.dirtyChunkMinX[cIdx] = lx0;
+          if (lx1 > this.dirtyChunkMaxX[cIdx]) this.dirtyChunkMaxX[cIdx] = lx1;
+          if (ly0 < this.dirtyChunkMinY[cIdx]) this.dirtyChunkMinY[cIdx] = ly0;
+          if (ly1 > this.dirtyChunkMaxY[cIdx]) this.dirtyChunkMaxY[cIdx] = ly1;
+        }
+      }
+    }
+    this.mapRevision++;
+  }
+
   private setOwner(idx: number, next: number, killerId = -1): void {
     const prev = this.ownerGrid[idx];
     if (prev === next) return;
     this.removeCellStats(prev, idx);
     this.ownerGrid[idx] = next;
     this.addCellStats(next, idx);
+    this.markBlockOwner(idx, next);
     this.onLandmassOwnerChange(idx, prev, next);
     this.transferBuildingAtCell(idx, prev, next);
     this.worldModel?.notifyCellOwnerChanged(idx, prev, next);
     this.dirtyPixels.push(idx);
+    const width = this.map.width;
+    const height = this.map.height;
+    const x = idx % width;
+    const y = (idx / width) | 0;
+    this.markDirtyBox(x > 0 ? x - 1 : 0, y > 0 ? y - 1 : 0, x < width - 1 ? x + 1 : width - 1, y < height - 1 ? y + 1 : height - 1, 1);
     this.labelsDirty = true;
 
     if (!this.suppressSetOwnerDeath && prev >= 0) {
@@ -1061,28 +1408,67 @@ export class BlitzSimulation {
         this.recordWarActivity(attacker, prev);
       }
       const prevNation = this.nations[prev];
+      if (prevNation && !prevNation.isPlayer) {
+        const refPx = this.lastLossAlertPx.get(prev) ?? Math.max(prevNation.pixels, 1);
+        const heavyLoss = prevNation.pixels > 0 && (prevNation.pixels <= refPx * 0.88 || prevNation.pixels <= 18);
+        if (heavyLoss) this.lastLossAlertPx.set(prev, prevNation.pixels);
+        if (attacker >= 0) {
+          this.lightweightAI.recordAggression(prev, attacker, heavyLoss ? 22 : 3, this.elapsedSeconds);
+        }
+        this.aiScheduler.notifyBorderShift(
+          attacker,
+          prev,
+          this.borderContacts.get(prev)?.keys(),
+          this.elapsedSeconds,
+          heavyLoss
+        );
+      }
       if (prevNation && prevNation.alive && prevNation.pixels === 0 && !this.pendingDeaths.has(prev)) {
         this.pendingDeaths.set(prev, attacker);
       }
     }
   }
 
-  private verifyZeroDeadNationCells(deadId?: number): void {
+  private verifyZeroDeadNationCells(deadId?: number, killerId = -1): void {
+    const killerNation = killerId >= 0 && killerId !== deadId ? this.nations[killerId] : undefined;
+    const reassignTo = killerNation && killerNation.alive ? killerId : OWNER_FREE;
     const total = this.ownerGrid.length;
+    const width = this.map.width;
+    const height = this.map.height;
     let cleared = 0;
     for (let i = 0; i < total; i++) {
       const o = this.ownerGrid[i];
       if (o < 0) continue;
       if ((deadId !== undefined && o === deadId) || !this.nations[o]?.alive) {
-        this.onLandmassOwnerChange(i, o, OWNER_FREE);
-        this.ownerGrid[i] = OWNER_FREE;
-        this.worldModel?.notifyCellOwnerChanged(i, o, OWNER_FREE);
+        this.onLandmassOwnerChange(i, o, reassignTo);
+        this.ownerGrid[i] = reassignTo;
+        this.markBlockOwner(i, reassignTo);
+        const px = i % width;
+        const py = (i / width) | 0;
+        if (reassignTo >= 0 && killerNation) {
+          killerNation.pixels++;
+          if (killerNation.pixels > (killerNation.peakPixels || 0)) {
+            killerNation.peakPixels = killerNation.pixels;
+          }
+          killerNation.sumX += px;
+          killerNation.sumY += py;
+        }
+        this.markDirtyBox(
+          px > 0 ? px - 1 : 0,
+          py > 0 ? py - 1 : 0,
+          px < width - 1 ? px + 1 : width - 1,
+          py < height - 1 ? py + 1 : height - 1,
+          2
+        );
+        this.worldModel?.notifyCellOwnerChanged(i, o, reassignTo);
         cleared++;
       }
     }
     if (cleared > 0) {
-      this.dirtyFull = true;
       this.labelsDirty = true;
+      if (reassignTo >= 0 && killerNation && killerNation.alive) {
+        this.recomputeNationRates(killerNation);
+      }
     }
   }
 
@@ -1103,52 +1489,70 @@ export class BlitzSimulation {
 
     const killerNation = killerId >= 0 && killerId !== id ? this.nations[killerId] : undefined;
     const reassignTo = killerNation && killerNation.alive ? killerId : OWNER_FREE;
-    const totalCells = this.ownerGrid.length;
     const gridW = this.map.width;
     const gridH = this.map.height;
     let sweptCells = 0;
     const defeatBorderSamples: Array<[number, number]> = [];
     let borderSampleTick = 0;
 
-    for (let idx = 0; idx < totalCells; idx++) {
-      if (this.ownerGrid[idx] === id) {
-        const px = idx % gridW;
-        const py = (idx / gridW) | 0;
-        const isEdge =
-          px === 0 ||
-          py === 0 ||
-          px === gridW - 1 ||
-          py === gridH - 1 ||
-          this.ownerGrid[idx - 1] !== id ||
-          this.ownerGrid[idx + 1] !== id ||
-          this.ownerGrid[idx - gridW] !== id ||
-          this.ownerGrid[idx + gridW] !== id;
-        if (isEdge) {
-          borderSampleTick++;
-          if (defeatBorderSamples.length < 140 && (borderSampleTick % 3 === 1 || victim.pixels <= 160)) {
-            defeatBorderSamples.push([px, py]);
+    for (let by = 0; by < this.blkH; by++) {
+      const yStart = by << 5;
+      const yEnd = Math.min(gridH - 1, yStart + 31);
+      const bRow = by * this.blkW;
+      for (let bx = 0; bx < this.blkW; bx++) {
+        if (!this.blockHasOwner(bRow + bx, id)) continue;
+        const xStart = bx << 5;
+        const xEnd = Math.min(gridW - 1, xStart + 31);
+        for (let py = yStart; py <= yEnd; py++) {
+          const row = py * gridW;
+          for (let px = xStart; px <= xEnd; px++) {
+            const idx = row + px;
+            if (this.ownerGrid[idx] !== id) continue;
+            const isEdge =
+              px === 0 ||
+              py === 0 ||
+              px === gridW - 1 ||
+              py === gridH - 1 ||
+              this.ownerGrid[idx - 1] !== id ||
+              this.ownerGrid[idx + 1] !== id ||
+              this.ownerGrid[idx - gridW] !== id ||
+              this.ownerGrid[idx + gridW] !== id;
+            if (isEdge) {
+              borderSampleTick++;
+              if (defeatBorderSamples.length < 140 && (borderSampleTick % 3 === 1 || victim.pixels <= 160)) {
+                defeatBorderSamples.push([px, py]);
+              }
+            }
+            this.ownerGrid[idx] = reassignTo;
+            this.markBlockOwner(idx, reassignTo);
+            this.onLandmassOwnerChange(idx, id, reassignTo);
+            if (reassignTo >= 0 && killerNation) {
+              killerNation.pixels++;
+              if (killerNation.pixels > (killerNation.peakPixels || 0)) {
+                killerNation.peakPixels = killerNation.pixels;
+              }
+              killerNation.sumX += px;
+              killerNation.sumY += py;
+            }
+            this.markDirtyBox(
+              px > 0 ? px - 1 : 0,
+              py > 0 ? py - 1 : 0,
+              px < gridW - 1 ? px + 1 : gridW - 1,
+              py < gridH - 1 ? py + 1 : gridH - 1,
+              2
+            );
+            this.worldModel?.notifyCellOwnerChanged(idx, id, reassignTo);
+            sweptCells++;
           }
         }
-        this.ownerGrid[idx] = reassignTo;
-        this.onLandmassOwnerChange(idx, id, reassignTo);
-        if (reassignTo >= 0 && killerNation) {
-          killerNation.pixels++;
-          if (killerNation.pixels > (killerNation.peakPixels || 0)) {
-            killerNation.peakPixels = killerNation.pixels;
-          }
-          killerNation.sumX += px;
-          killerNation.sumY += py;
-        }
-        this.worldModel?.notifyCellOwnerChanged(idx, id, reassignTo);
-        sweptCells++;
       }
     }
     victim.pixels = 0;
     victim.sumX = 0;
     victim.sumY = 0;
-    this.verifyZeroDeadNationCells(id);
+    this.verifyZeroDeadNationCells(id, killerId);
+    this.clearNationBlockBits(id);
     if (sweptCells > 0) {
-      this.dirtyFull = true;
       this.labelsDirty = true;
       if (reassignTo >= 0 && killerNation && killerNation.alive) {
         this.recomputeNationRates(killerNation);
@@ -1196,6 +1600,14 @@ export class BlitzSimulation {
     this.aiLastReinforceTime.delete(id);
     this.aiLastMissileTime.delete(id);
     this.aiNavalTimer.delete(id);
+    this.lastWarnedAttackLaunch.delete(id);
+    this.playerAttackedNations.delete(id);
+    this.pendingAttackWarnings = this.pendingAttackWarnings.filter((w) => w.attackerId !== id);
+    const formerNeighbors: number[] = [];
+    const oldContacts = this.borderContacts.get(id);
+    if (oldContacts) {
+      for (const nid of oldContacts.keys()) formerNeighbors.push(nid);
+    }
     this.borderContacts.delete(id);
     for (const [, m] of this.borderContacts) m.delete(id);
     this.lastCellLostTime.delete(id);
@@ -1223,6 +1635,24 @@ export class BlitzSimulation {
     }
 
     this.diplomacy.handleNationEliminated(id, this.nations, this.elapsedSeconds);
+    this.fantasy?.handleHouseEliminated(id, killerId);
+
+    this.lightweightAI.handleEliminated(id);
+    this.aiScheduler.removeNation(id);
+    this.tier2ActiveNations.delete(id);
+    this.eligibleMajorPowers.delete(id);
+    this.lastLossAlertPx.delete(id);
+    if (killerId >= 0 && killerId !== id && this.nations[killerId]?.alive && !this.nations[killerId]?.isPlayer) {
+      this.aiScheduler.enqueue(killerId, AIPriority.STRATEGIC_CHANGE, 'neighbor_eliminated', this.elapsedSeconds, 0.04, true);
+    }
+    for (let fi = 0; fi < formerNeighbors.length; fi++) {
+      const nid = formerNeighbors[fi];
+      const nbr = this.nations[nid];
+      if (nbr && nbr.alive && !nbr.isPlayer) {
+        this.aiScheduler.enqueue(nid, AIPriority.STRATEGIC_CHANGE, 'neighbor_eliminated', this.elapsedSeconds, 0.06 + (fi % 4) * 0.03, true);
+      }
+    }
+    this.updateMajorPowerClassification();
 
     const killer = killerId >= 0 && killerId !== id ? this.nations[killerId] : undefined;
     if (this.stage === 'PLAYING') {
@@ -1254,13 +1684,20 @@ export class BlitzSimulation {
   }
 
   private processPendingDeaths(): void {
+    // Catch any nation whose land dropped to 0 even if not explicitly queued
+    for (let i = 0; i < this.nations.length; i++) {
+      const n = this.nations[i];
+      if (n && n.alive && n.pixels <= 0 && !this.pendingDeaths.has(n.id)) {
+        this.pendingDeaths.set(n.id, -1);
+      }
+    }
     if (this.pendingDeaths.size === 0) return;
     const entries = Array.from(this.pendingDeaths.entries());
     this.pendingDeaths.clear();
     let anyEliminated = false;
     for (const [id, killerId] of entries) {
       const n = this.nations[id];
-      if (n && n.alive && n.pixels === 0) {
+      if (n && n.alive && n.pixels <= 0) {
         this.eliminateNation(id, killerId);
         anyEliminated = true;
       }
@@ -1293,27 +1730,47 @@ export class BlitzSimulation {
       const l = this.landmarks[i];
       if (l.ownerId === n.id) lmGold += (l.effectiveGoldPerSec || l.goldPerSec) * rushMult;
     }
-    const capPerPx = BLITZ_GROWTH_CONFIG.capPerPxBySize[this.config.worldSize] ?? 7.0;
-    n.troopCap = Math.round(
-      (BLITZ_GROWTH_CONFIG.baseTroopCap + n.pixels * capPerPx + cities * BLITZ_SIM_CONFIG.cityTroopCapBonus) * harvestMult
-    );
+    const t = this.economyTuning;
+    const baseCapPerPx = BLITZ_GROWTH_CONFIG.capPerPxBySize[this.config.worldSize] ?? 7.0;
+    const fantasyLandNorm = this.fantasy
+      ? Math.max(0.28, Math.min(1.4, 900_000 / Math.max(1, this.map.totalLandPixels)))
+      : 1.0;
+    const capPerPx = baseCapPerPx * fantasyLandNorm * t.landTroopCapMult;
+    n.troopCap = Math.round((t.baseTroopCap + n.pixels * capPerPx + cities * t.cityTroopCapBonus) * harvestMult);
     const ratio = Math.max(0, Math.min(1, n.troops / Math.max(1, n.troopCap)));
     const remainingHeadroom = Math.max(0, 1 - ratio);
     const rawCurve =
       (BLITZ_GROWTH_CONFIG.base +
         BLITZ_GROWTH_CONFIG.coeff * Math.pow(Math.max(1, n.troops), BLITZ_GROWTH_CONFIG.exponent)) *
       remainingHeadroom;
-    const barracksRate = barracks * BLITZ_GROWTH_CONFIG.barracksBonusPerLevel * Math.max(0.15, remainingHeadroom);
+    const barracksRate = barracks * t.barracksTroopRateBonus * Math.max(0.15, remainingHeadroom);
     const baseRate =
       n.troops < n.troopCap
         ? Math.max(BLITZ_GROWTH_CONFIG.minRateWhileBelowCap, rawCurve + barracksRate)
         : 0;
-    n.troopRate = baseRate * n.growthBonus * warFever * eraGrow;
-    const goldPerPx = BLITZ_GROWTH_CONFIG.goldPerPxBySize[this.config.worldSize] ?? 1.7;
+    let fantasyGoldBonus = 0;
+    let fantasySupplyMult = 1.0;
+    if (this.fantasy) {
+      for (let i = 0; i < this.fantasy.holdings.length; i++) {
+        const h = this.fantasy.holdings[i];
+        if (h.ownerId === n.id) fantasyGoldBonus += h.goldYield * 35;
+      }
+      const hs = this.fantasy.getHouseState(n.id);
+      if (hs) fantasySupplyMult = Math.max(0.65, hs.supplyEfficiency);
+    }
+    n.troopRate = baseRate * n.growthBonus * warFever * eraGrow * fantasySupplyMult * t.troopRateMult;
+    const baseGoldPerPx = BLITZ_GROWTH_CONFIG.goldPerPxBySize[this.config.worldSize] ?? 1.7;
+    const goldPerPx = baseGoldPerPx * fantasyLandNorm * t.landGoldRateMult;
     n.goldRate =
-      (900 + n.pixels * goldPerPx + factories * 2600 + ports * 1500 + lmGold) *
+      (t.baseGoldRate +
+        n.pixels * goldPerPx +
+        factories * t.factoryGoldBonus +
+        ports * t.portGoldBonus +
+        lmGold +
+        fantasyGoldBonus) *
       n.tradeBonus *
-      this.getEconomicCoalitionBonus(n.id);
+      this.getEconomicCoalitionBonus(n.id) *
+      t.goldRateMult;
   }
 
   private paintBlob(
@@ -2025,6 +2482,14 @@ export class BlitzSimulation {
   }
 
   private initMissions(): void {
+    if (this.fantasy) {
+      this.missions = [
+        { id: 'm1', kind: 'build_city', label: 'Build 1 Castle', target: 1, progress: 0, rewardGold: 85_000, completed: false },
+        { id: 'm2', kind: 'build_port', label: 'Build 1 Harbor', target: 1, progress: 0, rewardGold: 85_000, completed: false },
+        { id: 'm3', kind: 'reach_pct', label: 'Control 10% of the Realm', target: 10, progress: 0, rewardGold: 130_000, completed: false },
+      ];
+      return;
+    }
     this.missions = [
       { id: 'm1', kind: 'conquer_tribes', label: 'Conquer 2 tribes', target: 2, progress: 0, rewardGold: 70_000, completed: false },
       { id: 'm2', kind: 'build_city', label: 'Build 1 city', target: 1, progress: 0, rewardGold: 70_000, completed: false },
@@ -2241,16 +2706,29 @@ export class BlitzSimulation {
     this.uiNotify?.();
   }
 
+  public getEmergencyTroopsCost(): number {
+    const t = this.economyTuning;
+    const factor = Math.pow(1 + t.emergencyCostIncreasePct / 100, this.emergencyTroopsUses);
+    return Math.round(t.emergencyBaseCost * factor);
+  }
+
+  public getEmergencyTroopsCooldownDuration(): number {
+    const t = this.economyTuning;
+    return Math.max(1, t.emergencyBaseCooldownSec + t.emergencyCooldownStepSec * this.emergencyTroopsUses);
+  }
+
   public buyEmergencyTroops(): boolean {
     if (this.stage !== 'PLAYING' || this.winnerId !== null) return false;
     if (this.emergencyTroopsCooldownRemaining > 0) return false;
     const player = this.getPlayer();
-    const cost = BLITZ_SIM_CONFIG.emergencyTroopsCost;
+    const cost = this.getEmergencyTroopsCost();
     if (!player || !player.alive || player.gold < cost) return false;
     player.gold -= cost;
-    const add = Math.max(4000, Math.round(player.troopCap * BLITZ_SIM_CONFIG.emergencyTroopsFraction));
+    const frac = Math.max(0.05, Math.min(0.6, this.economyTuning.emergencyTroopsPct / 100));
+    const add = Math.max(4000, Math.round(player.troopCap * frac));
     player.troops = Math.min(player.troopCap * 1.15, player.troops + add);
-    this.emergencyTroopsCooldownRemaining = BLITZ_SIM_CONFIG.emergencyTroopsCooldownSec;
+    this.emergencyTroopsCooldownRemaining = this.getEmergencyTroopsCooldownDuration();
+    this.emergencyTroopsUses++;
     soundEngine.playDeploy();
     this.addNews(`Reinforced +${Math.round(add / 1000)}K troops!`, 'success', player.x, player.y);
     this.uiNotify?.();
@@ -2322,6 +2800,35 @@ export class BlitzSimulation {
       }
     }
     this.uiNotify?.();
+  }
+
+  public getAllianceDurationSec(): number | null {
+    if (this.gameplayMode !== 'classic' || this.config.universeMode === 'fantasy') return null;
+    return Math.max(60, Math.min(900, Math.round(this.config.allianceDurationSec ?? 180)));
+  }
+
+  public getAllianceRemainingWith(targetId: number): number | null {
+    const player = this.getPlayer();
+    if (!player) return null;
+    return this.diplomacy.getAllianceRemainingSec(player.id, targetId, this.elapsedSeconds);
+  }
+
+  public canRenewAllianceWith(targetId: number): boolean {
+    const player = this.getPlayer();
+    if (!player) return false;
+    return this.diplomacy.canRenewAlliance(player.id, targetId, this.elapsedSeconds);
+  }
+
+  public renewAllianceWith(targetId: number): boolean {
+    const player = this.getPlayer();
+    const ally = this.nations[targetId];
+    if (!player || !ally || !ally.alive || !player.allies.includes(targetId)) return false;
+    const ok = this.diplomacy.renewAlliance(player, ally, this.elapsedSeconds);
+    if (ok) {
+      soundEngine.playSelect();
+      this.uiNotify?.();
+    }
+    return ok;
   }
 
   public requestTroopsFrom(targetId: number): void {
@@ -2802,6 +3309,9 @@ export class BlitzSimulation {
         const txClamped = Math.max(4, Math.min(width - 4, x + ox));
         const tyClamped = Math.max(4, Math.min(height - 4, y + oy));
         const subOwner = this.ownerGrid[Math.floor(tyClamped) * width + Math.floor(txClamped)];
+        if (nation.isPlayer && subOwner >= 0 && subOwner !== nation.id) {
+          this.markPlayerAttackedNation(subOwner);
+        }
         this.missiles.push({
           id: this.nextId++,
           ownerId: nation.id,
@@ -3018,7 +3528,16 @@ export class BlitzSimulation {
     const { width, height } = this.map;
     const ix = Math.max(0, Math.min(width - 1, Math.floor(tx)));
     const iy = Math.max(0, Math.min(height - 1, Math.floor(ty)));
-    const targetOwner = this.ownerGrid[iy * width + ix];
+    const clickIdx = iy * width + ix;
+    const targetOwner = this.ownerGrid[clickIdx];
+    const clickBlk = (iy >> 5) * this.blkW + (ix >> 5);
+    if (
+      !this.blockHasOwner(clickBlk, targetOwner) ||
+      (ix > 0 && !this.blockHasOwner((iy >> 5) * this.blkW + ((ix - 1) >> 5), this.ownerGrid[clickIdx - 1])) ||
+      (ix < width - 1 && !this.blockHasOwner((iy >> 5) * this.blkW + ((ix + 1) >> 5), this.ownerGrid[clickIdx + 1]))
+    ) {
+      this.rebuildBlockMasks();
+    }
     if (!this.canHarm(nation.id, targetOwner).ok) return false;
     if (nation.troops < 150) return false;
 
@@ -3045,42 +3564,71 @@ export class BlitzSimulation {
       }
     }
 
-    // Gather the FULL shared border across targetOwner (including 8-neighbor diagonal touches for small nations!)
+    // Gather the FULL shared border across targetOwner (spatial 32x32 block pruning preserving exact row-major frontier order!)
     const frontier: number[] = [];
     const seen = new Set<number>();
     const targetNation = targetOwner >= 0 ? this.nations[targetOwner] : undefined;
+    const targetTribe = targetOwner <= -10 ? this.tribes[decodeTribeId(targetOwner)] : undefined;
     const maxScanCap = Math.max(360, Math.round(width * 0.18));
     const scanBase = targetNation && targetNation.pixels <= 3600
       ? Math.max(120, Math.floor(Math.sqrt(Math.max(25, targetNation.pixels)) * 4.2))
       : Math.max(90, Math.floor(Math.sqrt(Math.max(25, nation.pixels)) * 2.8));
     const scanR = Math.min(maxScanCap, scanBase);
-    const x0 = Math.max(1, ix - scanR);
-    const y0 = Math.max(1, iy - scanR);
-    const x1 = Math.min(width - 2, ix + scanR);
-    const y1 = Math.min(height - 2, iy + scanR);
+    let x0 = Math.max(1, ix - scanR);
+    let y0 = Math.max(1, iy - scanR);
+    let x1 = Math.min(width - 2, ix + scanR);
+    let y1 = Math.min(height - 2, iy + scanR);
+    if (targetTribe && targetTribe.alive) {
+      const tr = targetTribe.radius + 4;
+      x0 = Math.max(x0, Math.floor(targetTribe.x - tr));
+      y0 = Math.max(y0, Math.floor(targetTribe.y - tr));
+      x1 = Math.min(x1, Math.ceil(targetTribe.x + tr));
+      y1 = Math.min(y1, Math.ceil(targetTribe.y + tr));
+    }
 
-    for (let y = y0; y <= y1; y++) {
-      const row = y * width;
-      for (let x = x0; x <= x1; x++) {
-        const i = row + x;
-        if (this.ownerGrid[i] !== targetOwner) continue;
-        if (
-          this.ownerGrid[i - 1] === nation.id ||
-          this.ownerGrid[i + 1] === nation.id ||
-          this.ownerGrid[i - width] === nation.id ||
-          this.ownerGrid[i + width] === nation.id ||
-          this.ownerGrid[i - width - 1] === nation.id ||
-          this.ownerGrid[i - width + 1] === nation.id ||
-          this.ownerGrid[i + width - 1] === nation.id ||
-          this.ownerGrid[i + width + 1] === nation.id
-        ) {
-          if (!seen.has(i)) {
-            seen.add(i);
-            frontier.push(i);
+    const scanBorderWindow = (wx0: number, wy0: number, wx1: number, wy1: number) => {
+      if (wx0 > wx1 || wy0 > wy1) return;
+      const by0 = wy0 >> 5;
+      const by1 = wy1 >> 5;
+      const bx0 = wx0 >> 5;
+      const bx1 = wx1 >> 5;
+      for (let by = by0; by <= by1; by++) {
+        const yStart = Math.max(wy0, by << 5);
+        const yEnd = Math.min(wy1, (by << 5) + 31);
+        const bRow = by * this.blkW;
+        for (let y = yStart; y <= yEnd; y++) {
+          const row = y * width;
+          for (let bx = bx0; bx <= bx1; bx++) {
+            const bIdx = bRow + bx;
+            if (!this.blockHasOwner(bIdx, targetOwner)) continue;
+            if (!this.blockOrNbrHasOwner(bx, by, nation.id)) continue;
+            const xStart = Math.max(wx0, bx << 5);
+            const xEnd = Math.min(wx1, (bx << 5) + 31);
+            for (let x = xStart; x <= xEnd; x++) {
+              const i = row + x;
+              if (this.ownerGrid[i] !== targetOwner) continue;
+              if (
+                this.ownerGrid[i - 1] === nation.id ||
+                this.ownerGrid[i + 1] === nation.id ||
+                this.ownerGrid[i - width] === nation.id ||
+                this.ownerGrid[i + width] === nation.id ||
+                this.ownerGrid[i - width - 1] === nation.id ||
+                this.ownerGrid[i - width + 1] === nation.id ||
+                this.ownerGrid[i + width - 1] === nation.id ||
+                this.ownerGrid[i + width + 1] === nation.id
+              ) {
+                if (!seen.has(i)) {
+                  seen.add(i);
+                  frontier.push(i);
+                }
+              }
+            }
           }
         }
       }
-    }
+    };
+
+    scanBorderWindow(x0, y0, x1, y1);
 
     // Fallback: bounded scan around the attacker's territory (avoids 2-5M full-map stalls!)
     if (frontier.length === 0) {
@@ -3089,28 +3637,7 @@ export class BlitzSimulation {
       const ay0 = Math.max(1, Math.floor(nation.y - atkSpan));
       const ax1 = Math.min(width - 2, Math.ceil(nation.x + atkSpan));
       const ay1 = Math.min(height - 2, Math.ceil(nation.y + atkSpan));
-      for (let y = ay0; y <= ay1; y++) {
-        const row = y * width;
-        for (let x = ax0; x <= ax1; x++) {
-          const i = row + x;
-          if (this.ownerGrid[i] !== targetOwner) continue;
-          if (
-            this.ownerGrid[i - 1] === nation.id ||
-            this.ownerGrid[i + 1] === nation.id ||
-            this.ownerGrid[i - width] === nation.id ||
-            this.ownerGrid[i + width] === nation.id ||
-            this.ownerGrid[i - width - 1] === nation.id ||
-            this.ownerGrid[i - width + 1] === nation.id ||
-            this.ownerGrid[i + width - 1] === nation.id ||
-            this.ownerGrid[i + width + 1] === nation.id
-          ) {
-            if (!seen.has(i)) {
-              seen.add(i);
-              frontier.push(i);
-            }
-          }
-        }
-      }
+      scanBorderWindow(ax0, ay0, ax1, ay1);
     }
 
     if (frontier.length === 0) return false;
@@ -3138,8 +3665,27 @@ export class BlitzSimulation {
       attackedDefender = def;
       const alreadyAtWar = this.getActiveWarsWith(nation.id).includes(def.id);
       this.directionalWars.set(this.dirWarKey(nation.id, def.id), this.elapsedSeconds);
-      // Wake up defender AI instantaneously (0ms delay!)
-      if (!def.isPlayer) def.aiTimer = 0;
+      if (nation.isPlayer) {
+        this.markPlayerAttackedNation(def.id);
+      }
+      // Wake up defender AI instantaneously (P1 survival event + retaliation memory!)
+      if (!def.isPlayer) {
+        def.aiTimer = 0;
+        this.lightweightAI.recordAggression(
+          def.id,
+          nation.id,
+          Math.max(12, Math.round(sendTroops / 250)),
+          this.elapsedSeconds
+        );
+        this.aiScheduler.enqueue(
+          def.id,
+          AIPriority.CRITICAL_SURVIVAL,
+          'attack_started',
+          this.elapsedSeconds,
+          0,
+          true
+        );
+      }
       if (!alreadyAtWar) {
         this.diplomacy.recordAttack(nation, def, this.nations, this.elapsedSeconds);
       }
@@ -3229,7 +3775,7 @@ export class BlitzSimulation {
       if (!attackedDefender.isPlayer && !this.inInstantReact) {
         this.inInstantReact = true;
         try {
-          this.reactSingleAI(attackedDefender);
+          this.dispatchNationAI(attackedDefender, this.getAIDiffMult());
         } finally {
           this.inInstantReact = false;
         }
@@ -3238,7 +3784,7 @@ export class BlitzSimulation {
     return true;
   }
 
-  private ensureWaveQueue(w: ExpansionWave): { heap: AttackMinHeap; seen: Set<number> } {
+  private ensureWaveQueue(w: ExpansionWave): { heap: AttackMinHeap; seen: Set<number>; pocketSeeds?: number[] } {
     let q = this.waveQueues.get(w.id);
     if (!q) {
       q = { heap: new AttackMinHeap(Math.max(128, w.frontier.length * 2)), seen: new Set<number>() };
@@ -3293,9 +3839,11 @@ export class BlitzSimulation {
     const terrPenalty = ((defenseModifier[cellIdx] || 1.0) - 1.0) * 3.0;
     const noise = waveCellNoise(x, y, w.id) * 0.72;
 
-    if (cardinalOwn >= 3) {
+    const isPinchedStrip = (lOwn && rOwn) || (uOwn && dOwn);
+    if (cardinalOwn >= 3 || isPinchedStrip || (cardinalOwn === 2 && diagOwn >= 3)) {
+      const urgency = cardinalOwn >= 4 ? -180 : cardinalOwn >= 3 ? -140 : -110;
       q.seen.add(cellIdx);
-      q.heap.push(cellIdx, -50 + depth * 0.05 + noise * 0.15, depth);
+      q.heap.push(cellIdx, urgency + depth * 0.02 + noise * 0.1, depth);
       return;
     }
 
@@ -3442,6 +3990,193 @@ export class BlitzSimulation {
     return out;
   }
 
+  public getPendingPlayerAttackWarnings(): {
+    attackerId: number;
+    attackerName: string;
+    attackerColor: string;
+    kind: 'land' | 'naval';
+    remainingSec: number;
+    x: number;
+    y: number;
+  }[] {
+    if (this.pendingAttackWarnings.length === 0) return [];
+    const out = this.pendingAttackWarnings
+      .filter((w) => {
+        const atk = this.nations[w.attackerId];
+        return atk && atk.alive && atk.pixels > 0;
+      })
+      .map((w) => ({
+        attackerId: w.attackerId,
+        attackerName: w.attackerName,
+        attackerColor: w.attackerColor,
+        kind: w.kind,
+        remainingSec: Math.max(0, Math.ceil(w.launchAt - this.elapsedSeconds)),
+        x: w.tx,
+        y: w.ty,
+      }));
+    out.sort((a, b) => a.remainingSec - b.remainingSec);
+    return out;
+  }
+
+  private markPlayerAttackedNation(targetId: number): void {
+    if (targetId < 0 || targetId === this.playerId) return;
+    this.playerAttackedNations.add(targetId);
+    // Cancel any active warning countdown so the attacked nation can immediately retaliate
+    this.pendingAttackWarnings = this.pendingAttackWarnings.filter((w) => w.attackerId !== targetId);
+  }
+
+  private hasPlayerAttackedNation(nationId: number): boolean {
+    if (this.playerAttackedNations.has(nationId)) return true;
+    for (let i = 0; i < this.waves.length; i++) {
+      const w = this.waves[i];
+      if (w.active && w.ownerId === this.playerId && w.targetId === nationId) return true;
+    }
+    for (let i = 0; i < this.boats.length; i++) {
+      const b = this.boats[i];
+      if (!b.isTrade && !b.isWarship && !b.returningHome && b.ownerId === this.playerId && b.targetOwnerId === nationId) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private hasActiveOffenseAgainstPlayer(attackerId: number): boolean {
+    for (let i = 0; i < this.waves.length; i++) {
+      const w = this.waves[i];
+      if (w.active && w.ownerId === attackerId && w.targetId === this.playerId && w.troops > BLITZ_COMBAT_CONFIG.minActiveWaveTroops) {
+        return true;
+      }
+    }
+    for (let i = 0; i < this.boats.length; i++) {
+      const b = this.boats[i];
+      if (!b.isTrade && !b.isWarship && !b.returningHome && b.ownerId === attackerId && b.targetOwnerId === this.playerId) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Routes AI attacks so any fresh attack against the player gives a full 10-second advance warning,
+   * ONLY if the player has not attacked that nation themselves.
+   * Returns true if the attack was executed immediately, false if delayed by a warning countdown or invalid.
+   */
+  private tryAIAttack(
+    nation: Nation,
+    tx: number,
+    ty: number,
+    percent: number,
+    kind: 'land' | 'naval'
+  ): boolean {
+    if (!nation.alive || nation.pixels <= 0 || this.pendingDeaths.has(nation.id)) return false;
+    if (nation.isPlayer) {
+      return kind === 'naval'
+        ? this.launchBoatToward(nation, tx, ty, percent)
+        : this.launchExpansionAt(nation, tx, ty, percent);
+    }
+
+    const { width, height } = this.map;
+    const ix = Math.max(0, Math.min(width - 1, Math.floor(tx)));
+    const iy = Math.max(0, Math.min(height - 1, Math.floor(ty)));
+    const targetOwner = this.ownerGrid[iy * width + ix];
+
+    if (targetOwner === this.playerId && this.protectionRemaining <= 0) {
+      if (!this.canHarm(nation.id, targetOwner).ok) return false;
+      const lastLaunch = this.lastWarnedAttackLaunch.get(nation.id) ?? -999;
+      const playerAttackedThem = this.hasPlayerAttackedNation(nation.id);
+      const alreadyFightingPlayer =
+        playerAttackedThem ||
+        this.hasActiveOffenseAgainstPlayer(nation.id) ||
+        this.elapsedSeconds - lastLaunch < 22;
+
+      if (!alreadyFightingPlayer) {
+        const existingWarn = this.pendingAttackWarnings.find((w) => w.attackerId === nation.id);
+        if (existingWarn) {
+          // Keep the original countdown ticking — update target coords to latest valid point
+          existingWarn.tx = tx;
+          existingWarn.ty = ty;
+          existingWarn.percent = percent;
+          existingWarn.kind = kind;
+          return false;
+        }
+        this.pendingAttackWarnings.push({
+          attackerId: nation.id,
+          attackerName: nation.name,
+          attackerColor: nation.color,
+          tx,
+          ty,
+          percent,
+          kind,
+          launchAt: this.elapsedSeconds + this.attackWarningLeadSec,
+          warnedAt: this.elapsedSeconds,
+        });
+        const modeLabel = kind === 'naval' ? 'naval' : 'land';
+        this.addNews(
+          `Warning: ${nation.name} will launch a ${modeLabel} attack against you in ${this.attackWarningLeadSec}s!`,
+          'danger',
+          tx,
+          ty
+        );
+        this.showBanner(
+          'Incoming Attack Warning',
+          `${nation.name} is preparing a ${modeLabel} attack in ${this.attackWarningLeadSec}s!`,
+          'purple',
+          4.5
+        );
+        soundEngine.playWarHorn();
+        this.uiNotify?.();
+        return false;
+      }
+    }
+
+    const ok =
+      kind === 'naval'
+        ? this.launchBoatToward(nation, tx, ty, percent)
+        : this.launchExpansionAt(nation, tx, ty, percent);
+    if (ok && targetOwner === this.playerId) {
+      this.lastWarnedAttackLaunch.set(nation.id, this.elapsedSeconds);
+    }
+    return ok;
+  }
+
+  private stepPendingAttackWarnings(): void {
+    if (this.pendingAttackWarnings.length === 0) return;
+    const player = this.nations[this.playerId];
+    for (let i = this.pendingAttackWarnings.length - 1; i >= 0; i--) {
+      const w = this.pendingAttackWarnings[i];
+      const atk = this.nations[w.attackerId];
+      if (
+        !atk ||
+        !atk.alive ||
+        atk.pixels <= 0 ||
+        this.pendingDeaths.has(atk.id) ||
+        !player ||
+        !player.alive ||
+        !this.canHarm(atk.id, this.playerId).ok
+      ) {
+        this.pendingAttackWarnings.splice(i, 1);
+        continue;
+      }
+      if (this.elapsedSeconds >= w.launchAt) {
+        this.pendingAttackWarnings.splice(i, 1);
+        const launched =
+          w.kind === 'naval'
+            ? this.launchBoatToward(atk, w.tx, w.ty, w.percent)
+            : this.launchExpansionAt(atk, w.tx, w.ty, w.percent);
+        if (launched) {
+          this.lastWarnedAttackLaunch.set(atk.id, this.elapsedSeconds);
+          this.addNews(
+            `${atk.name} has launched its ${w.kind === 'naval' ? 'naval' : 'land'} attack against you!`,
+            'danger',
+            w.tx,
+            w.ty
+          );
+          this.uiNotify?.();
+        }
+      }
+    }
+  }
+
   public launchSampleAttack(): { launched: boolean; targetName?: string; focusX?: number; focusY?: number } {
     const player = this.getPlayer();
     if (!player || !player.alive) return { launched: false };
@@ -3543,16 +4278,30 @@ export class BlitzSimulation {
     let bestY = coastHit ? coastHit[1] : nation.y;
     if (!coastHit) {
       let bestD = Infinity;
-      for (let y = 1; y < height - 1; y += 2) {
-        for (let x = 1; x < width - 1; x += 2) {
-          const i = y * width + x;
-          if (this.ownerGrid[i] !== nation.id) continue;
-          if (terrain[i - 1] === 0 || terrain[i + 1] === 0 || terrain[i - width] === 0 || terrain[i + width] === 0) {
-            const d = (x - tx) ** 2 + (y - ty) ** 2;
-            if (d < bestD) {
-              bestD = d;
-              bestX = x;
-              bestY = y;
+      const ownerGrid = this.ownerGrid;
+      for (let by = 0; by < this.blkH; by++) {
+        const y0 = Math.max(1, by << 5);
+        const yStart = (y0 & 1) === 1 ? y0 : y0 + 1;
+        const yEnd = Math.min(height - 2, (by << 5) + 31);
+        const bRow = by * this.blkW;
+        for (let bx = 0; bx < this.blkW; bx++) {
+          if (!this.blockHasOwner(bRow + bx, nation.id)) continue;
+          const x0 = Math.max(1, bx << 5);
+          const xStart = (x0 & 1) === 1 ? x0 : x0 + 1;
+          const xEnd = Math.min(width - 2, (bx << 5) + 31);
+          for (let y = yStart; y <= yEnd; y += 2) {
+            const row = y * width;
+            for (let x = xStart; x <= xEnd; x += 2) {
+              const i = row + x;
+              if (ownerGrid[i] !== nation.id) continue;
+              if (terrain[i - 1] === 0 || terrain[i + 1] === 0 || terrain[i - width] === 0 || terrain[i + width] === 0) {
+                const d = (x - tx) ** 2 + (y - ty) ** 2;
+                if (d < bestD) {
+                  bestD = d;
+                  bestX = x;
+                  bestY = y;
+                }
+              }
             }
           }
         }
@@ -3597,6 +4346,9 @@ export class BlitzSimulation {
       targetOwnerId: targetOwner >= 0 ? targetOwner : undefined,
       returningHome: false,
     });
+    if (nation.isPlayer && targetOwner >= 0 && targetOwner !== nation.id) {
+      this.markPlayerAttackedNation(targetOwner);
+    }
     if (nation.isPlayer) soundEngine.playDeploy();
     return true;
   }
@@ -3639,17 +4391,25 @@ export class BlitzSimulation {
 
     for (let y = y0; y <= y1; y += 2) {
       const row = y * width;
-      for (let x = x0; x <= x1; x += 2) {
+      const bRow = (y >> 5) * this.blkW;
+      for (let x = x0; x <= x1; ) {
+        if (!this.blockHasOwner(bRow + (x >> 5), nation.id)) {
+          x = ((x >> 5) + 1) << 5;
+          if ((x & 1) !== (x0 & 1)) x++;
+          continue;
+        }
         const i = row + x;
-        if (this.ownerGrid[i] !== nation.id) continue;
-        considerNeighbor(i - 1);
-        considerNeighbor(i + 1);
-        considerNeighbor(i - width);
-        considerNeighbor(i + width);
-        considerNeighbor(i - width - 1);
-        considerNeighbor(i - width + 1);
-        considerNeighbor(i + width - 1);
-        considerNeighbor(i + width + 1);
+        if (this.ownerGrid[i] === nation.id) {
+          considerNeighbor(i - 1);
+          considerNeighbor(i + 1);
+          considerNeighbor(i - width);
+          considerNeighbor(i + width);
+          considerNeighbor(i - width - 1);
+          considerNeighbor(i - width + 1);
+          considerNeighbor(i + width - 1);
+          considerNeighbor(i + width + 1);
+        }
+        x += 2;
       }
     }
 
@@ -3657,7 +4417,9 @@ export class BlitzSimulation {
       const fullStep = Math.max(2, Math.floor(width / 220));
       for (let y = 1; y < height - 1; y += fullStep) {
         const row = y * width;
+        const bRow = (y >> 5) * this.blkW;
         for (let x = 1; x < width - 1; x += fullStep) {
+          if (!this.blockHasOwner(bRow + (x >> 5), nation.id)) continue;
           const i = row + x;
           if (this.ownerGrid[i] !== nation.id) continue;
           considerNeighbor(i - 1);
@@ -3729,9 +4491,28 @@ export class BlitzSimulation {
         this.addNews('Protection ended! War is now open.', 'danger');
         this.showBanner('Protection Ended', 'Nations can now attack each other!', 'purple', 3.4);
         soundEngine.playWarHorn();
+        // Smoothly stagger peacetime AI evaluations across ~0.65s via Tier 3 Priority Scheduler (zero protection-end CPU burst!)
+        for (let ni = 0; ni < this.nations.length; ni++) {
+          const nat = this.nations[ni];
+          if (nat && nat.alive && !nat.isPlayer) {
+            const hasBorder = (this.borderContacts.get(nat.id)?.size ?? 0) > 0;
+            const stagger = (nat.id % 18) * 0.035 * (hasBorder ? 0.5 : 1.0);
+            nat.aiTimer = 0.25 + (nat.id % 12) * 0.05;
+            this.aiScheduler.enqueue(
+              nat.id,
+              AIPriority.STRATEGIC_CHANGE,
+              'protection_ended',
+              this.elapsedSeconds,
+              stagger,
+              true
+            );
+          }
+        }
       }
     }
 
+    // Process 10-second advance attack warnings before stepping waves
+    this.stepPendingAttackWarnings();
     // Step fluid expansion waves and smooth surviving-troop demobilization
     this.stepWaves(dt);
     this.processPendingDeaths();
@@ -3747,13 +4528,17 @@ export class BlitzSimulation {
     this.stepSupplyDrops(dt);
     this.stepWorldEvents(dt);
     this.stepDarkHorseSurge(dt);
+    if (this.fantasy) {
+      this.fantasy.step(dt);
+    }
     if (this.worldModel) {
       this.worldModel.syncElapsedSeconds(this.elapsedSeconds);
       this.worldModelTimer += dt;
-      if (this.worldModelTimer >= 0.25) {
+      const runDeepWorldModel = this.gameplayMode === 'advanced' && this.tier2ActiveNations.size > 0;
+      const worldModelInterval = runDeepWorldModel ? 0.25 : 1.5;
+      if (this.worldModelTimer >= worldModelInterval) {
         this.worldModelTimer = 0;
-        const isAdv = this.gameplayMode === 'advanced';
-        this.worldModel.tick(isAdv ? 0.75 : 0.35, false, isAdv);
+        this.worldModel.tick(runDeepWorldModel ? 0.55 : 0.25, false, runDeepWorldModel);
       }
     }
     this.freeCompTimer -= dt;
@@ -3801,13 +4586,8 @@ export class BlitzSimulation {
       this.diplomacy.step(this.nations, this.elapsedSeconds);
     }
 
-    // Ultra-responsive Strategic AI tick (every 0.1s = 10Hz for instant border reactions!)
-    this.aiTickTimer += dt;
-    if (this.aiTickTimer >= 0.1) {
-      const aiDt = this.aiTickTimer;
-      this.aiTickTimer = 0;
-      this.stepAI(aiDt);
-    }
+    // Responsive Strategic AI evaluation distributed per-frame (de-clumped instead of 0.1s bursts)
+    this.stepAI(dt);
   }
 
   /**
@@ -3856,6 +4636,10 @@ export class BlitzSimulation {
         ? Math.max(0.72, 1.0 + (dials.multiDirectionBias - 1.0) * 0.14)
         : Math.max(0.78, 1.0 + (1.0 - dials.multiDirectionBias) * 0.09);
 
+    const fantasyPace = this.fantasy
+      ? Math.max(0.15, Math.min(2.0, this.fantasy.config.fantasyExpansionPace ?? 0.45))
+      : 1.0;
+
     if (targetId === OWNER_FREE || targetId === OWNER_SCORCHED) {
       const atkBonus = attackerId !== undefined && this.nations[attackerId] ? this.nations[attackerId].attackBonus : 1.0;
       const avgFreeCost = Math.max(0.45, (BLITZ_COMBAT_CONFIG.freeTileBaseCost * resScale) / atkBonus);
@@ -3865,7 +4649,7 @@ export class BlitzSimulation {
       const dynamicCap =
         baseMaxCap * Math.max(0.4, dials.baseSpeed * landmassMult * narrowMult * spreadMult * Math.max(0.75, 0.75 + dials.troopStrengthScale * 0.35));
       const curved = dynamicCap * (1 - Math.exp(-(raw * dials.baseSpeed * landmassMult * narrowMult * spreadMult) / (dynamicCap * 1.28)));
-      return Math.max(36 * dials.baseSpeed, curved);
+      return Math.max(36 * dials.baseSpeed, curved) * fantasyPace;
     }
 
     let defenderTroops = 800;
@@ -3919,7 +4703,9 @@ export class BlitzSimulation {
     const dynamicCap =
       baseMaxCap * Math.max(0.4, totalMult * Math.max(0.75, 0.75 + dials.troopStrengthScale * 0.35));
     const curved = dynamicCap * (1 - Math.exp(-(raw * totalMult) / (dynamicCap * 1.25)));
-    return Math.max(24 * dials.baseSpeed, curved);
+    const combatTime = Math.max(0.5, Math.min(20.0, dials.combatExpansionTime ?? 2.0));
+    const combatTimeMult = targetId >= 0 ? 1 / combatTime : 1.0;
+    return Math.max(12 * dials.baseSpeed, curved) * combatTimeMult * fantasyPace;
   }
 
   /**
@@ -3944,10 +4730,13 @@ export class BlitzSimulation {
         if (!b.active || b.troops <= 0) continue;
         if (a.ownerId === b.targetId && b.ownerId === a.targetId) {
           const minPool = Math.min(a.troops, b.troops);
-          const clashRate = Math.max(
-            BLITZ_COMBAT_CONFIG.opposingClashFloorPerSec,
-            minPool * BLITZ_COMBAT_CONFIG.opposingClashFracPerSec
-          );
+          const combatTime = Math.max(0.5, Math.min(20.0, this.expansionControls.combatExpansionTime ?? 2.0));
+          const clashPace = 1 / Math.sqrt(Math.max(1, combatTime));
+          const clashRate =
+            Math.max(
+              BLITZ_COMBAT_CONFIG.opposingClashFloorPerSec,
+              minPool * BLITZ_COMBAT_CONFIG.opposingClashFracPerSec
+            ) * clashPace;
           const clash = Math.min(a.troops, b.troops, clashRate * dt);
           if (clash > 0) {
             const mx = (a.frontX + b.frontX) * 0.5;
@@ -4044,6 +4833,8 @@ export class BlitzSimulation {
 
   private stepWaves(dt: number): void {
     const { width, height, terrain, defenseModifier } = this.map;
+    this.holePassTick++;
+    const pocketSweepMod = Math.max(1, Math.round(6 / Math.max(1, dt * 60)));
 
     // 1. Progressive 1-for-1 opposing clash + live tug-of-war struggle speeds (never freezes!)
     const clashMultipliers = this.resolveOpposingWaves(dt);
@@ -4096,6 +4887,11 @@ export class BlitzSimulation {
             }
           }
         }
+        const targetDefeatedPre =
+          w.targetId >= 0 && (!this.nations[w.targetId]?.alive || this.pendingDeaths.has(w.targetId));
+        if (!targetDefeatedPre && q.pocketSeeds && q.pocketSeeds.length > 0) {
+          this.sealCapturedTerritoryHoles(w, [], q, true);
+        }
         if (w.troops > 0) {
           this.queueReturningTroops(nation.id, w.troops);
         }
@@ -4116,8 +4912,10 @@ export class BlitzSimulation {
       const effectiveCellsPerSec = w.smoothedRate * warFeverMult;
       w.speedBudget += effectiveCellsPerSec * dt;
 
+      const stepTickRatio = Math.max(1, dt * 60);
       const dynamicMaxOps = Math.ceil(
         BLITZ_COMBAT_CONFIG.maxOpsPerWaveTick *
+          stepTickRatio *
           Math.max(1, this.expansionControls.baseSpeed * Math.max(1, this.expansionControls.defeatCollapseSurge * 0.7))
       );
       let ops = Math.min(dynamicMaxOps, Math.floor(w.speedBudget));
@@ -4126,6 +4924,8 @@ export class BlitzSimulation {
       let capSumX = 0;
       let capSumY = 0;
       let capCount = 0;
+      const capturedThisTick = this.capturedThisTick;
+      capturedThisTick.length = 0;
       const out = this.heapPopOut;
       let staleSkips = 0;
       const maxStaleSkips = ops * 4 + 64;
@@ -4144,6 +4944,30 @@ export class BlitzSimulation {
           staleSkips++;
           if (staleSkips > maxStaleSkips) break;
           continue;
+        }
+
+        const ppx = pIdx % width;
+        const ppy = (pIdx / width) | 0;
+        const hasCardOwn =
+          (ppx > 0 && this.ownerGrid[pIdx - 1] === w.ownerId) ||
+          (ppx < width - 1 && this.ownerGrid[pIdx + 1] === w.ownerId) ||
+          (ppy > 0 && this.ownerGrid[pIdx - width] === w.ownerId) ||
+          (ppy < height - 1 && this.ownerGrid[pIdx + width] === w.ownerId);
+        if (!hasCardOwn) {
+          // Never allow stale frontier cells behind an advancing enemy front to teleport detached dots/chunks!
+          const allowDiagCorner =
+            depth <= 0.01 &&
+            capCount === 0 &&
+            q.heap.size < 16 &&
+            ((ppx > 0 && ppy > 0 && this.ownerGrid[pIdx - width - 1] === w.ownerId) ||
+              (ppx < width - 1 && ppy > 0 && this.ownerGrid[pIdx - width + 1] === w.ownerId) ||
+              (ppx > 0 && ppy < height - 1 && this.ownerGrid[pIdx + width - 1] === w.ownerId) ||
+              (ppx < width - 1 && ppy < height - 1 && this.ownerGrid[pIdx + width + 1] === w.ownerId));
+          if (!allowDiagCorner) {
+            staleSkips++;
+            if (staleSkips > maxStaleSkips) break;
+            continue;
+          }
         }
 
         const terrMod = defenseModifier[pIdx] || 1.0;
@@ -4175,6 +4999,16 @@ export class BlitzSimulation {
               { isFreeOrScorched: false, isTribe: false, terrainMod: terrMod, hasBunker, resScale },
               outCost
             );
+            if (this.fantasy) {
+              const fMod = this.fantasy.getCombatCellMultiplier(x, y, w.ownerId, cur);
+              const ratio = Math.max(0.4, fMod.defMult) / Math.max(0.45, fMod.atkMult);
+              outCost.troopCost *= ratio;
+              outCost.defenderLoss *= 1 / ratio;
+              if (fMod.blockedBySiege) {
+                w.troops = Math.max(0, w.troops - Math.max(1, outCost.troopCost * 0.4));
+                continue;
+              }
+            }
             if (w.troops < outCost.troopCost) {
               if (w.targetId >= 0 && this.nations[w.targetId]?.alive) {
                 this.diplomacy.recordFailedAttack(
@@ -4187,7 +5021,7 @@ export class BlitzSimulation {
               w.troops = 0;
               break;
             }
-            defNation.troops = Math.max(0, defNation.troops - outCost.defenderLoss);
+            // Defenders retain all unspent troops & resources when land is being captured.
           } else {
             tileCost(
               nation,
@@ -4217,6 +5051,9 @@ export class BlitzSimulation {
               tribe.alive = false;
               nation.tribesConquered++;
               nation.gold += 32_000;
+              if (this.fantasy) {
+                this.fantasy.adjustPrestige(nation.id, 18);
+              }
               this.diplomacy.recordConquest(nation.id, this.elapsedSeconds);
               this.paintBlob(tribe.x, tribe.y, tribe.radius + 1, w.ownerId, nation, 'tribe_or_free', cur, w.ownerId);
               if (nation.isPlayer) soundEngine.playCapture(true);
@@ -4241,17 +5078,19 @@ export class BlitzSimulation {
         const px = pIdx % width;
         const py = (pIdx / width) | 0;
         this.setOwner(pIdx, w.ownerId, w.ownerId);
+        capturedThisTick.push(pIdx);
         capSumX += px;
         capSumY += py;
         capCount++;
 
-        if ((capCount === 1 || (px + py) % 7 === 0) && this.captureTrails.length < 360) {
+        const trailHash = (Math.imul(px, 73856093) ^ Math.imul(py, 19349663) ^ capCount) >>> 0;
+        if ((capCount === 1 || trailHash % 23 === 0) && this.captureTrails.length < 220) {
           this.captureTrails.push({
             x: px,
             y: py,
             color: nation.color,
             age: 0,
-            duration: 0.42,
+            duration: 0.36,
             designId: this.expansionDesign,
           });
         }
@@ -4269,21 +5108,32 @@ export class BlitzSimulation {
         if (px < width - 1 && py < height - 1) this.pushNeighborCheck(q, w, pIdx + width + 1, diagDepth);
       }
 
+      const willFlushPocket =
+        q.heap.size === 0 ||
+        w.troops <= BLITZ_COMBAT_CONFIG.minActiveWaveTroops ||
+        ((w.id + this.holePassTick) % pocketSweepMod === 0);
+
       if (capCount > 0) {
+        this.sealCapturedTerritoryHoles(w, capturedThisTick, q, willFlushPocket);
         this.labelsDirty = true;
         const avgX = capSumX / capCount;
         const avgY = capSumY / capCount;
         w.frontX += (avgX - w.frontX) * 0.35;
         w.frontY += (avgY - w.frontY) * 0.35;
+      } else if (willFlushPocket && q.pocketSeeds && q.pocketSeeds.length > 0) {
+        this.sealCapturedTerritoryHoles(w, [], q, true);
       }
 
-      // If conquering a smaller nation collapsed it to scattered remnants or stalled at a gap, sweep/bridge cleanly!
+      // If conquering a nation collapsed it to tiny stray chunks or stalled at a gap, sweep/bridge cleanly!
+      // (Troop-independent collapse rule so defenders retaining unspent troops never leave zombie remnant chunks!)
       if (w.targetId >= 0 && w.troops > 24) {
         const defNation = this.nations[w.targetId];
         if (defNation && defNation.alive && !this.pendingDeaths.has(defNation.id) && defNation.pixels > 0) {
-          const tinyCollapsed =
-            defNation.pixels <= 140 && defNation.troops <= Math.max(950, w.troops * 0.52);
-          if (q.heap.size === 0 || tinyCollapsed) {
+          const hadEmpire = (defNation.peakPixels || 0) >= 120;
+          const collapsedToStrayChunks =
+            defNation.pixels <= 40 ||
+            (hadEmpire && defNation.pixels <= Math.max(120, Math.floor((defNation.peakPixels || 0) * 0.025)));
+          if (q.heap.size === 0 || collapsedToStrayChunks) {
             this.mopUpOrBridgeEnemyChunks(w, nation, defNation, q);
           }
         }
@@ -4293,6 +5143,9 @@ export class BlitzSimulation {
       const targetDefeated =
         w.targetId >= 0 && (!this.nations[w.targetId]?.alive || this.pendingDeaths.has(w.targetId));
       if (q.heap.size === 0 || targetDefeated || w.troops <= BLITZ_COMBAT_CONFIG.minActiveWaveTroops) {
+        if (!targetDefeated && q.pocketSeeds && q.pocketSeeds.length > 0) {
+          this.sealCapturedTerritoryHoles(w, [], q, true);
+        }
         if (w.troops > 0) {
           this.queueReturningTroops(nation.id, w.troops);
         }
@@ -4329,9 +5182,11 @@ export class BlitzSimulation {
     q: { heap: AttackMinHeap; seen: Set<number> }
   ): boolean {
     const { width, height } = this.map;
+    const hadEmpire = (defender.peakPixels || 0) >= 120;
     const isTinyRemnant =
-      defender.pixels <= Math.max(280, Math.floor(attacker.pixels * 0.1)) &&
-      (defender.troops <= Math.max(2400, w.troops * 0.95) || defender.pixels <= 180);
+      defender.pixels <= 40 ||
+      (hadEmpire && defender.pixels <= Math.max(120, Math.floor((defender.peakPixels || 0) * 0.025))) ||
+      (defender.pixels <= Math.max(160, Math.floor(attacker.pixels * 0.05)) && q.heap.size === 0);
 
     const searchSpan = Math.min(
       Math.max(width, height),
@@ -4343,28 +5198,28 @@ export class BlitzSimulation {
     ];
 
     if (isTinyRemnant) {
-      // Complete sweep of collapsed remnant pockets so ZERO stray chunks are left behind after defeat!
-      const costPerPx = Math.max(0.35, Math.min(2.8, (w.troops * 0.32) / Math.max(1, defender.pixels)));
+      // Complete unconditional full-map sweep of collapsed remnant pockets via 32x32 block pruning so ZERO stray chunks are left behind!
+      const costPerPx = Math.max(0.25, Math.min(2.2, (w.troops * 0.24) / Math.max(1, defender.pixels)));
       let swept = 0;
-      const scanAll = defender.pixels <= 520;
-      const x0 = scanAll ? 0 : Math.max(0, Math.floor(Math.min(w.frontX, defender.x) - searchSpan));
-      const y0 = scanAll ? 0 : Math.max(0, Math.floor(Math.min(w.frontY, defender.y) - searchSpan));
-      const x1 = scanAll ? width - 1 : Math.min(width - 1, Math.ceil(Math.max(w.frontX, defender.x) + searchSpan));
-      const y1 = scanAll ? height - 1 : Math.min(height - 1, Math.ceil(Math.max(w.frontY, defender.y) + searchSpan));
 
-      for (let y = y0; y <= y1; y++) {
-        const row = y * width;
-        for (let x = x0; x <= x1; x++) {
-          const idx = row + x;
-          if (this.ownerGrid[idx] !== defender.id) continue;
-          if (!scanAll) {
-            const nearFront = Math.abs(x - w.frontX) <= searchSpan && Math.abs(y - w.frontY) <= searchSpan;
-            const nearDef = Math.abs(x - defender.x) <= searchSpan && Math.abs(y - defender.y) <= searchSpan;
-            if (!nearFront && !nearDef) continue;
+      for (let by = 0; by < this.blkH; by++) {
+        const yStart = by << 5;
+        const yEnd = Math.min(height - 1, yStart + 31);
+        const bRow = by * this.blkW;
+        for (let bx = 0; bx < this.blkW; bx++) {
+          if (!this.blockHasOwner(bRow + bx, defender.id)) continue;
+          const xStart = bx << 5;
+          const xEnd = Math.min(width - 1, xStart + 31);
+          for (let y = yStart; y <= yEnd; y++) {
+            const row = y * width;
+            for (let x = xStart; x <= xEnd; x++) {
+              const idx = row + x;
+              if (this.ownerGrid[idx] !== defender.id) continue;
+              w.troops = Math.max(0, w.troops - costPerPx);
+              this.setOwner(idx, w.ownerId, w.ownerId);
+              swept++;
+            }
           }
-          w.troops = Math.max(0, w.troops - costPerPx);
-          this.setOwner(idx, w.ownerId, w.ownerId);
-          swept++;
         }
       }
       if (swept > 0) {
@@ -4376,34 +5231,54 @@ export class BlitzSimulation {
     // Bridge across narrow 2-24px gaps (rivers, fjords, third-party borders, diagonal corners) into nearby enemy pockets!
     let bridged = 0;
     const bridgeBox = Math.max(150, Math.round(width * 0.075));
+    const ownerGrid = this.ownerGrid;
     for (const [cx, cy] of centers) {
       const rx0 = Math.max(1, Math.floor(cx - bridgeBox));
       const ry0 = Math.max(1, Math.floor(cy - bridgeBox));
       const rx1 = Math.min(width - 2, Math.ceil(cx + bridgeBox));
       const ry1 = Math.min(height - 2, Math.ceil(cy + bridgeBox));
-      for (let y = ry0; y <= ry1; y++) {
-        const row = y * width;
-        for (let x = rx0; x <= rx1; x++) {
-          const idx = row + x;
-          if (this.ownerGrid[idx] !== defender.id) continue;
-          let touchesOrNearAttacker = false;
-          for (let dy = -22; dy <= 22 && !touchesOrNearAttacker; dy += 2) {
-            const yy = y + dy;
-            if (yy < 0 || yy >= height) continue;
-            for (let dx = -22; dx <= 22; dx += 2) {
-              const xx = x + dx;
-              if (xx < 0 || xx >= width) continue;
-              if (this.ownerGrid[yy * width + xx] === attacker.id) {
-                touchesOrNearAttacker = true;
-                break;
+      const by0 = ry0 >> 5;
+      const by1 = ry1 >> 5;
+      const bx0 = rx0 >> 5;
+      const bx1 = rx1 >> 5;
+      for (let by = by0; by <= by1; by++) {
+        const yStart = Math.max(ry0, by << 5);
+        const yEnd = Math.min(ry1, (by << 5) + 31);
+        const bRow = by * this.blkW;
+        for (let bx = bx0; bx <= bx1; bx++) {
+          if (!this.blockHasOwner(bRow + bx, defender.id) || !this.blockOrNbrHasOwner(bx, by, attacker.id)) {
+            continue;
+          }
+          const xStart = Math.max(rx0, bx << 5);
+          const xEnd = Math.min(rx1, (bx << 5) + 31);
+          for (let y = yStart; y <= yEnd; y++) {
+            const row = y * width;
+            for (let x = xStart; x <= xEnd; x++) {
+              const idx = row + x;
+              if (ownerGrid[idx] !== defender.id) continue;
+              let touchesOrNearAttacker = false;
+              for (let dy = -22; dy <= 22 && !touchesOrNearAttacker; dy += 2) {
+                const yy = y + dy;
+                if (yy < 0 || yy >= height) continue;
+                const rowY = yy * width;
+                for (let dx = -22; dx <= 22; dx += 2) {
+                  const xx = x + dx;
+                  if (xx < 0 || xx >= width) continue;
+                  if (ownerGrid[rowY + xx] === attacker.id) {
+                    touchesOrNearAttacker = true;
+                    break;
+                  }
+                }
+              }
+              if (touchesOrNearAttacker) {
+                this.pushCellToWave(q, w, idx, 0, Math.hypot(x - w.frontX, y - w.frontY) * 0.04, true);
+                bridged++;
+                if (bridged >= 96) break;
               }
             }
-          }
-          if (touchesOrNearAttacker) {
-            this.pushCellToWave(q, w, idx, 0, Math.hypot(x - w.frontX, y - w.frontY) * 0.04, true);
-            bridged++;
             if (bridged >= 96) break;
           }
+          if (bridged >= 96) break;
         }
         if (bridged >= 96) break;
       }
@@ -4430,18 +5305,262 @@ export class BlitzSimulation {
       this.pushCellToWave(q, w, ni, depth, 0, false);
       return;
     }
-    // If already queued earlier with lower cohesion and now surrounded on >= 3 cardinal sides, repush with urgent priority
+    // If already queued earlier and now pinched/surrounded, repush with urgent priority so no holes remain behind the front
     const { width, height } = this.map;
     const nx = ni % width;
     const ny = (ni / width) | 0;
-    const card =
-      (nx > 0 && this.ownerGrid[ni - 1] === w.ownerId ? 1 : 0) +
-      (nx < width - 1 && this.ownerGrid[ni + 1] === w.ownerId ? 1 : 0) +
-      (ny > 0 && this.ownerGrid[ni - width] === w.ownerId ? 1 : 0) +
-      (ny < height - 1 && this.ownerGrid[ni + width] === w.ownerId ? 1 : 0);
-    if (card >= 3) {
+    const lOwn = nx > 0 && this.ownerGrid[ni - 1] === w.ownerId;
+    const rOwn = nx < width - 1 && this.ownerGrid[ni + 1] === w.ownerId;
+    const uOwn = ny > 0 && this.ownerGrid[ni - width] === w.ownerId;
+    const dOwn = ny < height - 1 && this.ownerGrid[ni + width] === w.ownerId;
+    const card = (lOwn ? 1 : 0) + (rOwn ? 1 : 0) + (uOwn ? 1 : 0) + (dOwn ? 1 : 0);
+    if (card >= 3 || (lOwn && rOwn) || (uOwn && dOwn)) {
       this.pushCellToWave(q, w, ni, depth, 0, true);
+      return;
     }
+    if (card === 2) {
+      let diag = 0;
+      if (nx > 0 && ny > 0 && this.ownerGrid[ni - width - 1] === w.ownerId) diag++;
+      if (nx < width - 1 && ny > 0 && this.ownerGrid[ni - width + 1] === w.ownerId) diag++;
+      if (nx > 0 && ny < height - 1 && this.ownerGrid[ni + width - 1] === w.ownerId) diag++;
+      if (nx < width - 1 && ny < height - 1 && this.ownerGrid[ni + width + 1] === w.ownerId) diag++;
+      if (diag >= 3) {
+        this.pushCellToWave(q, w, ni, depth, 0, true);
+      }
+    }
+  }
+
+  private nextPocketStamp(): number {
+    this.pocketStampToken++;
+    if (this.pocketStampToken >= 0x7fffffff) {
+      this.pocketStamp.fill(0);
+      this.pocketStampToken = 1;
+    }
+    return this.pocketStampToken;
+  }
+
+  /**
+   * Immediately collapses leftover 1px speckles, horizontal/vertical dotted strips,
+   * and small enclosed enemy/free pockets completely surrounded by the conquering wave's
+   * territory. Never touches ocean pixels and never drains defender unspent troops/gold.
+   */
+  private sealCapturedTerritoryHoles(
+    w: ExpansionWave,
+    capturedIndices: number[],
+    q: { heap: AttackMinHeap; seen: Set<number>; pocketSeeds?: number[] },
+    flushPocketPass = true
+  ): void {
+    const { width, height, terrain } = this.map;
+    const ownerGrid = this.ownerGrid;
+    const atkId = w.ownerId;
+    const isValidTarget = (cellOwner: number): boolean =>
+      w.targetId === OWNER_FREE || w.targetId === OWNER_SCORCHED
+        ? cellOwner === OWNER_FREE || cellOwner === OWNER_SCORCHED
+        : cellOwner === w.targetId || cellOwner === OWNER_SCORCHED;
+
+    // Pass 1: Immediate cascading speckle / 1px-strip collapse around every newly captured pixel
+    const sealQueue = this.holeSealQueue;
+    const maxSealCap = sealQueue.length;
+    let sealLen = 0;
+    const seedStamp = this.nextPocketStamp();
+    const stamp = this.pocketStamp;
+
+    for (let i = 0; i < capturedIndices.length; i++) {
+      const idx = capturedIndices[i];
+      const px = idx % width;
+      const py = (idx / width) | 0;
+      if (px > 0) {
+        const ni = idx - 1;
+        if (stamp[ni] !== seedStamp && terrain[ni] > 0 && isValidTarget(ownerGrid[ni]) && sealLen < maxSealCap) {
+          stamp[ni] = seedStamp;
+          sealQueue[sealLen++] = ni;
+        }
+      }
+      if (px < width - 1) {
+        const ni = idx + 1;
+        if (stamp[ni] !== seedStamp && terrain[ni] > 0 && isValidTarget(ownerGrid[ni]) && sealLen < maxSealCap) {
+          stamp[ni] = seedStamp;
+          sealQueue[sealLen++] = ni;
+        }
+      }
+      if (py > 0) {
+        const ni = idx - width;
+        if (stamp[ni] !== seedStamp && terrain[ni] > 0 && isValidTarget(ownerGrid[ni]) && sealLen < maxSealCap) {
+          stamp[ni] = seedStamp;
+          sealQueue[sealLen++] = ni;
+        }
+      }
+      if (py < height - 1) {
+        const ni = idx + width;
+        if (stamp[ni] !== seedStamp && terrain[ni] > 0 && isValidTarget(ownerGrid[ni]) && sealLen < maxSealCap) {
+          stamp[ni] = seedStamp;
+          sealQueue[sealLen++] = ni;
+        }
+      }
+    }
+
+    let head = 0;
+    let sealedCount = 0;
+    const MAX_SPECKLE_SEAL = 900;
+    while (head < sealLen && sealedCount < MAX_SPECKLE_SEAL) {
+      const ni = sealQueue[head++];
+      if (terrain[ni] === 0) continue;
+      const ov = ownerGrid[ni];
+      if (!isValidTarget(ov)) continue;
+
+      const nx = ni % width;
+      const ny = (ni / width) | 0;
+      const lOwn = nx > 0 && ownerGrid[ni - 1] === atkId;
+      const rOwn = nx < width - 1 && ownerGrid[ni + 1] === atkId;
+      const uOwn = ny > 0 && ownerGrid[ni - width] === atkId;
+      const dOwn = ny < height - 1 && ownerGrid[ni + width] === atkId;
+      const card = (lOwn ? 1 : 0) + (rOwn ? 1 : 0) + (uOwn ? 1 : 0) + (dOwn ? 1 : 0);
+      const isPinch = (lOwn && rOwn) || (uOwn && dOwn);
+      let shouldSeal = card >= 3 || isPinch;
+      if (!shouldSeal && card === 2) {
+        let diag = 0;
+        if (nx > 0 && ny > 0 && ownerGrid[ni - width - 1] === atkId) diag++;
+        if (nx < width - 1 && ny > 0 && ownerGrid[ni - width + 1] === atkId) diag++;
+        if (nx > 0 && ny < height - 1 && ownerGrid[ni + width - 1] === atkId) diag++;
+        if (nx < width - 1 && ny < height - 1 && ownerGrid[ni + width + 1] === atkId) diag++;
+        if (diag >= 3) shouldSeal = true;
+      }
+      if (!shouldSeal) continue;
+
+      this.setOwner(ni, atkId, atkId);
+      sealedCount++;
+      // Re-check newly exposed cardinal neighbors so thin 1px chains collapse completely in one pass
+      if (nx > 0) {
+        const adj = ni - 1;
+        if (terrain[adj] > 0 && isValidTarget(ownerGrid[adj])) {
+          if (sealLen < maxSealCap) sealQueue[sealLen++] = adj;
+          this.pushNeighborCheck(q, w, adj, 1);
+        }
+      }
+      if (nx < width - 1) {
+        const adj = ni + 1;
+        if (terrain[adj] > 0 && isValidTarget(ownerGrid[adj])) {
+          if (sealLen < maxSealCap) sealQueue[sealLen++] = adj;
+          this.pushNeighborCheck(q, w, adj, 1);
+        }
+      }
+      if (ny > 0) {
+        const adj = ni - width;
+        if (terrain[adj] > 0 && isValidTarget(ownerGrid[adj])) {
+          if (sealLen < maxSealCap) sealQueue[sealLen++] = adj;
+          this.pushNeighborCheck(q, w, adj, 1);
+        }
+      }
+      if (ny < height - 1) {
+        const adj = ni + width;
+        if (terrain[adj] > 0 && isValidTarget(ownerGrid[adj])) {
+          if (sealLen < maxSealCap) sealQueue[sealLen++] = adj;
+          this.pushNeighborCheck(q, w, adj, 1);
+        }
+      }
+    }
+
+    const pocketSeeds = q.pocketSeeds ?? (q.pocketSeeds = []);
+    for (let i = 0; i < sealLen; i++) {
+      const c = sealQueue[i];
+      if (terrain[c] > 0 && isValidTarget(ownerGrid[c])) {
+        pocketSeeds.push(c);
+      }
+    }
+
+    if (!flushPocketPass || pocketSeeds.length === 0) return;
+
+    // Pass 2: Batched bounded BFS every ~0.1s per wave with shared escaped memoization
+    // (already-captured frontier seeds skip in O(1); open fronts share one escapedStamp!)
+    const MAX_POCKET_CELLS = 450;
+    const bfsQueue = this.pocketBfsQueue;
+    const escapedStamp = this.nextPocketStamp();
+
+    for (let i = 0; i < pocketSeeds.length; i++) {
+      const start = pocketSeeds[i];
+      if (stamp[start] === escapedStamp || terrain[start] === 0) continue;
+      if (!isValidTarget(ownerGrid[start])) continue;
+
+      const localStamp = this.nextPocketStamp();
+      let bTail = 0;
+      bfsQueue[bTail++] = start;
+      stamp[start] = localStamp;
+      let bHead = 0;
+      let escaped = false;
+      let oceanEdge = 0;
+      let attackerEdge = 0;
+
+      while (bHead < bTail) {
+        const p = bfsQueue[bHead++];
+        const px = p % width;
+        const py = (p / width) | 0;
+
+        if (px === 0 || px === width - 1 || py === 0 || py === height - 1) {
+          oceanEdge++;
+          if (bTail > 36) {
+            escaped = true;
+            break;
+          }
+        }
+
+        const n0 = px > 0 ? p - 1 : -1;
+        const n1 = px < width - 1 ? p + 1 : -1;
+        const n2 = py > 0 ? p - width : -1;
+        const n3 = py < height - 1 ? p + width : -1;
+
+        for (let d = 0; d < 4; d++) {
+          const ni = d === 0 ? n0 : d === 1 ? n1 : d === 2 ? n2 : n3;
+          if (ni < 0) continue;
+          const nov = ownerGrid[ni];
+          if (nov === atkId) {
+            attackerEdge++;
+          } else if (nov === OWNER_OCEAN || terrain[ni] === 0) {
+            oceanEdge++;
+            if (bTail > 36) {
+              escaped = true;
+              break;
+            }
+          } else if (isValidTarget(nov)) {
+            const ns = stamp[ni];
+            if (ns === escapedStamp) {
+              escaped = true;
+              break;
+            }
+            if (ns !== localStamp) {
+              if (bTail >= MAX_POCKET_CELLS || (oceanEdge > 0 && bTail >= 36)) {
+                escaped = true;
+                break;
+              }
+              stamp[ni] = localStamp;
+              bfsQueue[bTail++] = ni;
+            }
+          } else {
+            // Borders another nation or unclaimed free land — not enclosed by attacker!
+            escaped = true;
+            break;
+          }
+        }
+        if (escaped) break;
+      }
+
+      const pocketSize = bTail;
+      const isInlandEnclosed = !escaped && oceanEdge === 0;
+      const isTinyCoastalSliver = !escaped && oceanEdge > 0 && pocketSize <= 36 && attackerEdge >= oceanEdge;
+      if (!isInlandEnclosed && !isTinyCoastalSliver) {
+        for (let k = 0; k < pocketSize; k++) {
+          stamp[bfsQueue[k]] = escapedStamp;
+        }
+        continue;
+      }
+
+      for (let k = 0; k < pocketSize; k++) {
+        const cell = bfsQueue[k];
+        if (terrain[cell] > 0 && isValidTarget(ownerGrid[cell])) {
+          this.setOwner(cell, atkId, atkId);
+        }
+      }
+    }
+    pocketSeeds.length = 0;
   }
 
   private stepBoats(dt: number): void {
@@ -4449,7 +5568,7 @@ export class BlitzSimulation {
     for (let i = this.boats.length - 1; i >= 0; i--) {
       const b = this.boats[i];
       const boatOwner = this.nations[b.ownerId];
-      if (!boatOwner || !boatOwner.alive || this.pendingDeaths.has(b.ownerId)) {
+      if (!boatOwner || !boatOwner.alive || boatOwner.pixels <= 0 || this.pendingDeaths.has(b.ownerId)) {
         this.boats.splice(i, 1);
         continue;
       }
@@ -5380,6 +6499,183 @@ export class BlitzSimulation {
       : 1.4;
   }
 
+  public setAdvancedAIActivationThreshold(val: number): void {
+    const clean = sanitizeAdvancedAIThreshold(val);
+    this.advancedAIActivationThreshold = clean;
+    this.config.advancedAIActivationThreshold = clean;
+    this.updateMajorPowerClassification();
+    this.stepTier2Promotion();
+    this.uiNotify?.();
+  }
+
+  public isNationTier2(nationId: number): boolean {
+    return this.tier2ActiveNations.has(nationId);
+  }
+
+  public isNationEligibleMajorPower(nationId: number): boolean {
+    return this.eligibleMajorPowers.has(nationId);
+  }
+
+  public getSurvivingMajorPowerCount(): number {
+    return this.survivingMajorPowerCount;
+  }
+
+  public getActiveTier2Count(): number {
+    return this.tier2ActiveNations.size;
+  }
+
+  public getAISchedulerMetrics(): AISchedulerMetrics & {
+    threshold: number;
+  } {
+    return {
+      ...this.aiScheduler.metrics,
+      threshold: this.advancedAIActivationThreshold,
+      activeTier2Count: this.tier2ActiveNations.size,
+      survivingMajorPowers: this.survivingMajorPowerCount,
+    };
+  }
+
+  public getLightweightAIMetrics(): { evalCount: number; cacheHitCount: number } {
+    return {
+      evalCount: this.lightweightAI.evalCount,
+      cacheHitCount: this.lightweightAI.cacheHitCount,
+    };
+  }
+
+  private computePowerScore(n: Nation): number {
+    return n.pixels * 1.4 + n.troops * 0.08 + n.troopCap * 0.04 + (n.isSuperpower ? 650 : 0);
+  }
+
+  /**
+   * Dynamically identifies surviving major powers (NEVER solely static flags and NEVER counting
+   * collapsed 1-province remnants when late-game powers consolidate).
+   */
+  private updateMajorPowerClassification(): void {
+    let aliveAiCount = 0;
+    let totalAlivePx = 0;
+    let topScore = 0;
+    let topTroops = 0;
+
+    for (let i = 0; i < this.nations.length; i++) {
+      const n = this.nations[i];
+      if (!n || !n.alive || n.pixels <= 0 || this.pendingDeaths.has(n.id)) continue;
+      if (!n.isPlayer) aliveAiCount++;
+      totalAlivePx += n.pixels;
+      const sc = this.computePowerScore(n);
+      if (sc > topScore) topScore = sc;
+      if (n.troops > topTroops) topTroops = n.troops;
+    }
+
+    this.lastClassifiedAliveCount = aliveAiCount;
+    this.eligibleMajorPowers.clear();
+
+    if (aliveAiCount === 0 || totalAlivePx <= 0) {
+      this.survivingMajorPowerCount = 0;
+      this.tier2ActiveNations.clear();
+      this.aiScheduler.metrics.survivingMajorPowers = 0;
+      this.aiScheduler.metrics.activeTier2Count = 0;
+      return;
+    }
+
+    const avgPx = totalAlivePx / Math.max(1, aliveAiCount);
+    const totalLand = Math.max(1, this.map.totalLandPixels);
+
+    for (let i = 0; i < this.nations.length; i++) {
+      const n = this.nations[i];
+      if (!n || !n.alive || n.isPlayer || n.pixels <= 0 || this.pendingDeaths.has(n.id)) continue;
+
+      const shareAlivePct = (n.pixels / totalAlivePx) * 100;
+      const shareLandPct = (n.pixels / totalLand) * 100;
+      const score = this.computePowerScore(n);
+
+      // Tiny collapsed remnants stay on Tier 1 Lightweight AI even when total alive <= threshold
+      const isCollapsedRemnant =
+        !n.isSuperpower &&
+        shareAlivePct < 1.35 &&
+        shareLandPct < 0.75 &&
+        n.pixels < avgPx * 0.42 &&
+        n.troops < topTroops * 0.24;
+      if (isCollapsedRemnant) continue;
+
+      const isMajor =
+        !!n.isSuperpower ||
+        shareAlivePct >= 1.6 ||
+        (n.pixels >= Math.max(180, avgPx * 0.48) && score >= topScore * 0.19) ||
+        (n.ambitionTier === 'rising' && n.pixels >= Math.max(160, avgPx * 0.34) && score >= topScore * 0.15);
+
+      if (isMajor) {
+        this.eligibleMajorPowers.add(n.id);
+      }
+    }
+
+    this.survivingMajorPowerCount = this.eligibleMajorPowers.size;
+    this.aiScheduler.metrics.survivingMajorPowers = this.survivingMajorPowerCount;
+    this.aiScheduler.metrics.activeTier2Count = this.tier2ActiveNations.size;
+  }
+
+  /**
+   * Smooth, staggered Tier 2 activation once survivingMajorPowers <= advancedAIActivationThreshold.
+   * Promotes at most 1 major power per interval (first immediately on threshold entry), never interrupting
+   * ongoing battles/waves, and cleanly keeps tiny remnants on Tier 1.
+   */
+  private stepTier2Promotion(): void {
+    // Always demote dead or collapsed remnants cleanly
+    for (const tid of Array.from(this.tier2ActiveNations)) {
+      const nat = this.nations[tid];
+      if (!nat || !nat.alive || nat.isPlayer || !this.eligibleMajorPowers.has(tid)) {
+        this.tier2ActiveNations.delete(tid);
+      }
+    }
+
+    // Hysteresis +2 above threshold so temporary border flicker never thrashes Tier 2
+    if (this.survivingMajorPowerCount > this.advancedAIActivationThreshold + 2) {
+      if (this.tier2ActiveNations.size > 0) {
+        this.tier2ActiveNations.clear();
+      }
+      this.aiScheduler.metrics.activeTier2Count = 0;
+      return;
+    }
+
+    if (this.survivingMajorPowerCount <= this.advancedAIActivationThreshold) {
+      if (this.elapsedSeconds >= this.nextTier2PromotionAt) {
+        let bestId = -1;
+        let bestScore = -1e9;
+        for (const nid of this.eligibleMajorPowers) {
+          if (this.tier2ActiveNations.has(nid)) continue;
+          const nat = this.nations[nid];
+          if (!nat || !nat.alive || nat.isPlayer) continue;
+          const sc = this.computePowerScore(nat);
+          if (sc > bestScore || (sc === bestScore && (bestId < 0 || nid < bestId))) {
+            bestScore = sc;
+            bestId = nid;
+          }
+        }
+        if (bestId >= 0) {
+          this.tier2ActiveNations.add(bestId);
+          this.nextTier2PromotionAt = this.elapsedSeconds + 0.28;
+          this.aiScheduler.enqueue(
+            bestId,
+            AIPriority.STRATEGIC_CHANGE,
+            'tier2_promoted',
+            this.elapsedSeconds,
+            0,
+            true
+          );
+        }
+      }
+    }
+
+    this.aiScheduler.metrics.activeTier2Count = this.tier2ActiveNations.size;
+  }
+
+  private dispatchNationAI(n: Nation, diffMult = this.getAIDiffMult(), knownBuildings?: number): void {
+    if (this.tier2ActiveNations.has(n.id)) {
+      this.reactSingleAI(n, diffMult, knownBuildings);
+    } else {
+      this.reactSingleAILightweight(n, diffMult, knownBuildings);
+    }
+  }
+
   private stepAI(dt: number): void {
     const diffMult = this.getAIDiffMult();
     this.borderScanTimer -= dt;
@@ -5387,18 +6683,76 @@ export class BlitzSimulation {
       this.borderScanTimer = 0.65;
       this.refreshBorderAdjacency();
     }
-    // Single-pass building count map so stepAI never scans all buildings per nation
-    const bCountByOwner = new Map<number, number>();
-    for (let bi = 0; bi < this.buildings.length; bi++) {
-      const oid = this.buildings[bi].ownerId;
-      bCountByOwner.set(oid, (bCountByOwner.get(oid) || 0) + 1);
-    }
 
-    for (const n of this.nations) {
-      if (!n.alive || n.isPlayer) continue;
+    // Reclassify surviving major powers every 0.45s or immediately when alive count shifts
+    this.majorPowerClassifyTimer -= dt;
+    let aliveAiCount = 0;
+    for (let i = 0; i < this.nations.length; i++) {
+      const n = this.nations[i];
+      if (n && n.alive && !n.isPlayer && n.pixels > 0 && !this.pendingDeaths.has(n.id)) {
+        aliveAiCount++;
+      }
+    }
+    if (this.majorPowerClassifyTimer <= 0 || aliveAiCount !== this.lastClassifiedAliveCount) {
+      this.majorPowerClassifyTimer = 0.45;
+      this.updateMajorPowerClassification();
+    }
+    this.stepTier2Promotion();
+
+    // Periodic safety-check polling feeds Tier 3 Priority Scheduler (rare backup to event triggers)
+    for (let i = 0; i < this.nations.length; i++) {
+      const n = this.nations[i];
+      if (!n.alive || n.isPlayer || n.pixels <= 0 || this.pendingDeaths.has(n.id)) continue;
       n.aiTimer -= dt;
       if (n.aiTimer > 0) continue;
-      this.reactSingleAI(n, diffMult, bCountByOwner.get(n.id) || 0);
+
+      const isT2 = this.tier2ActiveNations.has(n.id);
+      const isUnderAtk = this.isNationUnderAttack(n.id);
+      const ambitionCadence = n.ambitionTier === 'major' || n.ambitionTier === 'rising' ? 0.8 : 1.0;
+
+      if (isUnderAtk) {
+        n.aiTimer = (this.rng.range(isT2 ? 0.10 : 0.12, isT2 ? 0.18 : 0.22) * ambitionCadence) / diffMult;
+        this.aiScheduler.enqueue(n.id, AIPriority.CRITICAL_SURVIVAL, 'attack_started', this.elapsedSeconds, 0, false);
+      } else {
+        const hasWars = this.getActiveWarsWith(n.id).length > 0;
+        const lo = hasWars ? (isT2 ? 0.22 : 0.26) : isT2 ? 0.48 : 0.58;
+        const hi = hasWars ? (isT2 ? 0.42 : 0.50) : isT2 ? 0.86 : 1.08;
+        n.aiTimer = (this.rng.range(lo, hi) * ambitionCadence) / diffMult;
+        this.aiScheduler.enqueue(n.id, AIPriority.ORDINARY, 'safety_refresh', this.elapsedSeconds, 0, false);
+      }
+    }
+
+    // Drain due scheduler jobs within strict per-step budgets (P1 survival always wins, Tier 2 bounded)
+    const maxLightweightPerStep = Math.max(8, Math.ceil(aliveAiCount / 4));
+    const maxTier2PerStep = this.tier2ActiveNations.size <= 4 ? 2 : 1;
+
+    const dueJobs = this.aiScheduler.drainDueJobs(
+      this.elapsedSeconds,
+      (nid) => this.tier2ActiveNations.has(nid),
+      (nid) => {
+        const nat = this.nations[nid];
+        return !!nat && nat.alive && !nat.isPlayer && nat.pixels > 0 && !this.pendingDeaths.has(nid);
+      },
+      maxLightweightPerStep,
+      maxTier2PerStep,
+      this.drainedJobsScratch
+    );
+
+    if (dueJobs.length === 0) return;
+
+    if (this.elapsedSeconds - this.cachedBuildCountAt >= 0.45 || this.cachedBuildCountAt < 0) {
+      this.cachedBuildCountAt = this.elapsedSeconds;
+      this.cachedBuildCountByOwner.clear();
+      for (let bi = 0; bi < this.buildings.length; bi++) {
+        const oid = this.buildings[bi].ownerId;
+        this.cachedBuildCountByOwner.set(oid, (this.cachedBuildCountByOwner.get(oid) || 0) + 1);
+      }
+    }
+
+    for (let ji = 0; ji < dueJobs.length; ji++) {
+      const nat = this.nations[dueJobs[ji].nationId];
+      if (!nat || !nat.alive || nat.isPlayer || nat.pixels <= 0 || this.pendingDeaths.has(nat.id)) continue;
+      this.dispatchNationAI(nat, diffMult, this.cachedBuildCountByOwner.get(nat.id) || 0);
     }
   }
 
@@ -5459,6 +6813,13 @@ export class BlitzSimulation {
     if (doctrine === 'napoleon' || doctrine === 'revolutionary_expansionist' || doctrine === 'intelligent_aggressor') {
       targetReserve -= 0.04;
     }
+    if (this.fantasy) {
+      const fDoc = this.fantasy.getDoctrine(n.id);
+      targetReserve += (fDoc.defensivePreference - fDoc.aggression) * 0.14;
+      if (fDoc.factionId === 'dothraki' || fDoc.factionId === 'white_walkers') {
+        targetReserve -= 0.09;
+      }
+    }
 
     // 2. Real-time requirement adaptations:
     // - Universal Opening Ambition: when big unclaimed continents/landmasses are nearby, dip reserve lower to snatch land fast!
@@ -5491,10 +6852,11 @@ export class BlitzSimulation {
     }
 
     // Allow amphibious rush when a giant nearby landmass dwarfs local island land (NZ/PNG/ID/JP/SG/UK)!
+    const fNavalBias = this.fantasy ? this.fantasy.getDoctrine(n.id).navalPreference : 0.4;
     const allowNavalRush =
       biggestNearbyFreePx >= Math.max(600, Math.round(totalLand * 0.01)) &&
-      (bestLocalFreePx === 0 || bestLocalFreePx < biggestNearbyFreePx * 0.55) &&
-      fillRatio >= (isAmbitious ? 0.22 : arch === 'maritime' ? 0.21 : 0.28);
+      (bestLocalFreePx === 0 || bestLocalFreePx < biggestNearbyFreePx * (fNavalBias >= 0.72 ? 1.15 : 0.55)) &&
+      fillRatio >= (isAmbitious ? 0.22 : fNavalBias >= 0.72 || arch === 'maritime' ? 0.19 : 0.28);
 
     return { targetReserveRatio: targetReserve, landSendPct, allowNavalRush };
   }
@@ -5589,14 +6951,15 @@ export class BlitzSimulation {
    */
   private reactSingleAIAdvanced(n: Nation, diffMult = this.getAIDiffMult(), knownBuildings?: number): void {
     const adv = this.advancedAIState;
-    if (!adv || !n.alive || n.isPlayer) return;
+    if (!adv || !n.alive || n.isPlayer || n.pixels <= 0 || this.pendingDeaths.has(n.id)) return;
+    this.aiScheduler.metrics.advancedEvals++;
     const { width, height } = this.map;
     const activeWars = this.getActiveWarsWith(n.id);
     const isUnderAtk = this.isNationUnderAttack(n.id);
 
-    const ambitionCadence = n.ambitionTier === 'major' || n.ambitionTier === 'rising' ? 0.65 : 1.0;
+    const ambitionCadence = n.ambitionTier === 'major' || n.ambitionTier === 'rising' ? 0.72 : 1.0;
     n.aiTimer =
-      ((isUnderAtk ? this.rng.range(0.05, 0.12) : activeWars.length > 0 ? this.rng.range(0.09, 0.2) : this.rng.range(0.22, 0.45)) *
+      ((isUnderAtk ? this.rng.range(0.08, 0.16) : activeWars.length > 0 ? this.rng.range(0.18, 0.34) : this.rng.range(0.42, 0.78)) *
         ambitionCadence) /
       diffMult;
 
@@ -5626,26 +6989,35 @@ export class BlitzSimulation {
 
     for (let y = y0; y <= y1; y += step) {
       const row = y * width;
-      for (let x = x0; x <= x1; x += step) {
+      const bRow = (y >> 5) * this.blkW;
+      for (let x = x0; x <= x1; ) {
+        if (!this.blockHasOwner(bRow + (x >> 5), n.id)) {
+          const nextBlockX = ((x >> 5) + 1) << 5;
+          const rem = (nextBlockX - x) % step;
+          x = nextBlockX + (rem === 0 ? 0 : step - rem);
+          continue;
+        }
         const i = row + x;
-        if (this.ownerGrid[i] !== n.id) continue;
-        for (let k = 0; k < 4; k++) {
-          const ni = k === 0 ? i - 1 : k === 1 ? i + 1 : k === 2 ? i - width : i + width;
-          const o = this.ownerGrid[ni];
-          if (o === n.id || o === OWNER_OCEAN) continue;
-          const ax = k === 0 ? x - 1 : k === 1 ? x + 1 : x;
-          const ay = k === 2 ? y - 1 : k === 3 ? y + 1 : y;
-          if (o === OWNER_FREE || o === OWNER_SCORCHED) {
-            const cpx = this.getFreeLandSizeAt(ax, ay);
-            if (!bestFreePos || cpx > bestFreePx) {
-              bestFreePx = cpx;
-              bestFreePos = [ax, ay];
-              borderTargets.set(o, bestFreePos);
+        if (this.ownerGrid[i] === n.id) {
+          for (let k = 0; k < 4; k++) {
+            const ni = k === 0 ? i - 1 : k === 1 ? i + 1 : k === 2 ? i - width : i + width;
+            const o = this.ownerGrid[ni];
+            if (o === n.id || o === OWNER_OCEAN) continue;
+            const ax = k === 0 ? x - 1 : k === 1 ? x + 1 : x;
+            const ay = k === 2 ? y - 1 : k === 3 ? y + 1 : y;
+            if (o === OWNER_FREE || o === OWNER_SCORCHED) {
+              const cpx = this.getFreeLandSizeAt(ax, ay);
+              if (!bestFreePos || cpx > bestFreePx) {
+                bestFreePx = cpx;
+                bestFreePos = [ax, ay];
+                borderTargets.set(o, bestFreePos);
+              }
+            } else if (!borderTargets.has(o)) {
+              borderTargets.set(o, [ax, ay]);
             }
-          } else if (!borderTargets.has(o)) {
-            borderTargets.set(o, [ax, ay]);
           }
         }
+        x += step;
       }
     }
     const distantBorders = this.borderContacts.get(n.id);
@@ -5745,7 +7117,7 @@ export class BlitzSimulation {
         for (let oi = 0; oi < plan.orders.length; oi++) {
           const ord = plan.orders[oi];
           if (n.troops < 180) break;
-          if (this.launchExpansionAt(n, ord.anchor[0], ord.anchor[1], ord.sendPct)) {
+          if (this.tryAIAttack(n, ord.anchor[0], ord.anchor[1], ord.sendPct, 'land')) {
             launchedAny = true;
           }
         }
@@ -5857,7 +7229,7 @@ export class BlitzSimulation {
     }
 
     if (bestPos && bestOwner !== null) {
-      this.launchExpansionAt(n, bestPos[0], bestPos[1], Math.min(0.55, strat.landSendPct));
+      this.tryAIAttack(n, bestPos[0], bestPos[1], Math.min(0.55, strat.landSendPct), 'land');
       return;
     }
 
@@ -5904,7 +7276,7 @@ export class BlitzSimulation {
       overseasTargets.sort((a, b) => a.eta - b.eta);
       for (const { foe } of overseasTargets.slice(0, 3)) {
         const bestCoast = this.worldModel.findClosestCoastCell(foe.id, n.x, n.y);
-        if (bestCoast && this.launchBoatToward(n, bestCoast[0], bestCoast[1], Math.min(0.38, Math.max(0.24, strat.landSendPct)))) {
+        if (bestCoast && this.tryAIAttack(n, bestCoast[0], bestCoast[1], Math.min(0.38, Math.max(0.24, strat.landSendPct)), 'naval')) {
           this.aiNavalTimer.set(n.id, this.elapsedSeconds);
           return;
         }
@@ -5913,15 +7285,16 @@ export class BlitzSimulation {
   }
 
   private reactSingleAIClassic(n: Nation, diffMult = this.getAIDiffMult(), knownBuildings?: number): void {
-    if (!n.alive || n.isPlayer) return;
+    if (!n.alive || n.isPlayer || n.pixels <= 0 || this.pendingDeaths.has(n.id)) return;
+    this.aiScheduler.metrics.classicTier2Evals++;
     const { width, height } = this.map;
     const activeWars = this.getActiveWarsWith(n.id);
     const isUnderAtk = this.isNationUnderAttack(n.id);
 
-    // Ultra-snappy response cadence: attacked nations react almost instantly (< 0.12s)!
-    const ambitionCadence = n.ambitionTier === 'major' || n.ambitionTier === 'rising' ? 0.65 : 1.0;
+    // Ultra-snappy response cadence: attacked nations react almost instantly (< 0.16s), peacetime calmer via Tier 3 events!
+    const ambitionCadence = n.ambitionTier === 'major' || n.ambitionTier === 'rising' ? 0.72 : 1.0;
     n.aiTimer =
-      ((isUnderAtk ? this.rng.range(0.05, 0.12) : activeWars.length > 0 ? this.rng.range(0.09, 0.2) : this.rng.range(0.22, 0.45)) *
+      ((isUnderAtk ? this.rng.range(0.08, 0.16) : activeWars.length > 0 ? this.rng.range(0.18, 0.34) : this.rng.range(0.42, 0.78)) *
         ambitionCadence) /
       diffMult;
 
@@ -5968,26 +7341,35 @@ export class BlitzSimulation {
 
     for (let y = y0; y <= y1; y += step) {
       const row = y * width;
-      for (let x = x0; x <= x1; x += step) {
+      const bRow = (y >> 5) * this.blkW;
+      for (let x = x0; x <= x1; ) {
+        if (!this.blockHasOwner(bRow + (x >> 5), n.id)) {
+          const nextBlockX = ((x >> 5) + 1) << 5;
+          const rem = (nextBlockX - x) % step;
+          x = nextBlockX + (rem === 0 ? 0 : step - rem);
+          continue;
+        }
         const i = row + x;
-        if (this.ownerGrid[i] !== n.id) continue;
-        const adj = [i - 1, i + 1, i - width, i + width];
-        for (let k = 0; k < 4; k++) {
-          const o = this.ownerGrid[adj[k]];
-          if (o === n.id || o === OWNER_OCEAN) continue;
-          const ax = adj[k] % width;
-          const ay = (adj[k] / width) | 0;
-          if (o === OWNER_FREE || o === OWNER_SCORCHED) {
-            const cpx = this.getFreeLandSizeAt(ax, ay);
-            if (!bestFreePos || cpx > bestFreePx) {
-              bestFreePx = cpx;
-              bestFreePos = [ax, ay];
-              borderTargets.set(o, bestFreePos);
+        if (this.ownerGrid[i] === n.id) {
+          for (let k = 0; k < 4; k++) {
+            const ni = k === 0 ? i - 1 : k === 1 ? i + 1 : k === 2 ? i - width : i + width;
+            const o = this.ownerGrid[ni];
+            if (o === n.id || o === OWNER_OCEAN) continue;
+            const ax = k === 0 ? x - 1 : k === 1 ? x + 1 : x;
+            const ay = k === 2 ? y - 1 : k === 3 ? y + 1 : y;
+            if (o === OWNER_FREE || o === OWNER_SCORCHED) {
+              const cpx = this.getFreeLandSizeAt(ax, ay);
+              if (!bestFreePos || cpx > bestFreePx) {
+                bestFreePx = cpx;
+                bestFreePos = [ax, ay];
+                borderTargets.set(o, bestFreePos);
+              }
+            } else if (!borderTargets.has(o)) {
+              borderTargets.set(o, [ax, ay]);
             }
-          } else if (!borderTargets.has(o)) {
-            borderTargets.set(o, [ax, ay]);
           }
         }
+        x += step;
       }
     }
 
@@ -6072,7 +7454,7 @@ export class BlitzSimulation {
             n.troops >= priorityFoe.troops * 1.6
               ? Math.min(safeSendPct, 0.58)
               : Math.min(safeSendPct, fillRatio > 0.35 ? 0.44 : 0.30);
-          this.launchExpansionAt(n, pos[0], pos[1], counterPct);
+          this.tryAIAttack(n, pos[0], pos[1], counterPct, 'land');
           return;
         }
       }
@@ -6097,7 +7479,7 @@ export class BlitzSimulation {
             : decision.action === 'stop_invasion'
             ? 0.72
             : 0.6;
-        this.launchExpansionAt(n, targetPos[0], targetPos[1], Math.min(safeSendPct, Math.max(0.18, safeSendPct * mult)));
+        this.tryAIAttack(n, targetPos[0], targetPos[1], Math.min(safeSendPct, Math.max(0.18, safeSendPct * mult)), 'land');
         return;
       }
 
@@ -6111,7 +7493,7 @@ export class BlitzSimulation {
           if (!holder || !holder.alive) continue;
           if (strikeForce >= holder.troops * 1.15 && n.troops >= holder.troops * 1.2) {
             const pos = borderTargets.get(holder.id)!;
-            this.launchExpansionAt(n, pos[0], pos[1], Math.min(safeSendPct, 0.46));
+            this.tryAIAttack(n, pos[0], pos[1], Math.min(safeSendPct, 0.46), 'land');
             return;
           }
         }
@@ -6158,7 +7540,7 @@ export class BlitzSimulation {
         if (bestBorderFoe && bestBorderScore >= 14) {
           const pos = borderTargets.get(bestBorderFoe.id)!;
           const atkPct = Math.min(safeSendPct, Math.max(0.24, strat.landSendPct));
-          if (this.launchExpansionAt(n, pos[0], pos[1], atkPct)) return;
+          if (this.tryAIAttack(n, pos[0], pos[1], atkPct, 'land')) return;
         }
       }
     }
@@ -6234,7 +7616,7 @@ export class BlitzSimulation {
     }
 
     if (bestPos && bestOwner !== null) {
-      this.launchExpansionAt(n, bestPos[0], bestPos[1], Math.min(0.55, strat.landSendPct));
+      this.tryAIAttack(n, bestPos[0], bestPos[1], Math.min(0.55, strat.landSendPct), 'land');
       return;
     }
 
@@ -6287,12 +7669,411 @@ export class BlitzSimulation {
         for (const foe of overseasTargets.slice(0, 3)) {
           // Pick a coastal pixel belonging to foe closest to us using O(|coast|) index
           const bestCoast = this.worldModel?.findClosestCoastCell(foe.id, n.x, n.y) ?? null;
-          if (bestCoast && this.launchBoatToward(n, bestCoast[0], bestCoast[1], Math.min(0.38, Math.max(0.24, strat.landSendPct)))) {
+          if (bestCoast && this.tryAIAttack(n, bestCoast[0], bestCoast[1], Math.min(0.38, Math.max(0.24, strat.landSendPct)), 'naval')) {
             this.aiNavalTimer.set(n.id, this.elapsedSeconds);
             return;
           }
         }
       }
+    }
+  }
+
+  /**
+   * Tier 1 Lightweight Behavioural AI execution:
+   * Genuine local rule-based decision-making (defend borders, attack weak neighbors, retaliate,
+   * finish collapsed neighbors, reserve & free/naval expansion) with ZERO Monte Carlo lookahead,
+   * ZERO global WorldModel threat scans, and ZERO full-nation sorting.
+   */
+  private reactSingleAILightweight(n: Nation, diffMult = this.getAIDiffMult(), knownBuildings?: number): void {
+    if (!n.alive || n.isPlayer || n.pixels <= 0 || this.pendingDeaths.has(n.id)) return;
+    this.aiScheduler.metrics.lightweightEvals++;
+
+    const { width, height } = this.map;
+    const activeWars = this.getActiveWarsWith(n.id);
+    const isUnderAtk = this.isNationUnderAttack(n.id);
+
+    const ambitionCadence = n.ambitionTier === 'major' || n.ambitionTier === 'rising' ? 0.78 : 1.0;
+    n.aiTimer =
+      ((isUnderAtk ? this.rng.range(0.10, 0.18) : activeWars.length > 0 ? this.rng.range(0.22, 0.40) : this.rng.range(0.55, 1.0)) *
+        ambitionCadence) /
+      diffMult;
+
+    let activeDeployedTroops = 0;
+    for (let wi = 0; wi < this.waves.length; wi++) {
+      const w = this.waves[wi];
+      if (w.active && w.ownerId === n.id) activeDeployedTroops += w.troops;
+    }
+
+    // Fast adaptive-stride local border scan using 32x32 bitblock skipping
+    const borderNeighbors = this.lwNeighborsScratch;
+    borderNeighbors.length = 0;
+    const seenNeighborIds = new Set<number>();
+
+    let bestFreePx = 0;
+    let bestFreePos: [number, number] | null = null;
+    let bestTribeId: number | null = null;
+    let bestTribePos: [number, number] | null = null;
+    let bestTribeScore = -1e9;
+    let hasFreeBorder = false;
+
+    const span = Math.max(60, Math.min(Math.max(320, Math.round(width * 0.15)), Math.ceil(Math.sqrt(Math.max(16, n.pixels)) * 2.4)));
+    const x0 = Math.max(1, Math.floor(n.x - span));
+    const y0 = Math.max(1, Math.floor(n.y - span));
+    const x1 = Math.min(width - 2, Math.ceil(n.x + span));
+    const y1 = Math.min(height - 2, Math.ceil(n.y + span));
+    const step = span > 150 ? 4 : span > 80 ? 3 : 2;
+    const isAmbitious = n.ambitionTier === 'major' || n.ambitionTier === 'rising' || !!n.isSuperpower;
+
+    for (let y = y0; y <= y1; y += step) {
+      const row = y * width;
+      const bRow = (y >> 5) * this.blkW;
+      for (let x = x0; x <= x1; ) {
+        if (!this.blockHasOwner(bRow + (x >> 5), n.id)) {
+          const nextBlockX = ((x >> 5) + 1) << 5;
+          const rem = (nextBlockX - x) % step;
+          x = nextBlockX + (rem === 0 ? 0 : step - rem);
+          continue;
+        }
+        const i = row + x;
+        if (this.ownerGrid[i] === n.id) {
+          for (let k = 0; k < 4; k++) {
+            const ni = k === 0 ? i - 1 : k === 1 ? i + 1 : k === 2 ? i - width : i + width;
+            const o = this.ownerGrid[ni];
+            if (o === n.id || o === OWNER_OCEAN) continue;
+            const ax = k === 0 ? x - 1 : k === 1 ? x + 1 : x;
+            const ay = k === 2 ? y - 1 : k === 3 ? y + 1 : y;
+            if (o === OWNER_FREE || o === OWNER_SCORCHED) {
+              hasFreeBorder = true;
+              const cpx = this.getFreeLandSizeAt(ax, ay);
+              if (!bestFreePos || cpx > bestFreePx) {
+                bestFreePx = cpx;
+                bestFreePos = [ax, ay];
+              }
+            } else if (o <= -10) {
+              const tid = decodeTribeId(o);
+              const tribe = this.tribes[tid];
+              if (tribe && tribe.alive && n.troops * 0.65 > tribe.troops * 0.92) {
+                const sc = 42 + ((n.troops * 0.6) / Math.max(100, tribe.troops)) * 8 + (isAmbitious ? 10 : 0);
+                if (sc > bestTribeScore) {
+                  bestTribeScore = sc;
+                  bestTribeId = o;
+                  bestTribePos = [ax, ay];
+                }
+              }
+            } else if (o >= 0 && !seenNeighborIds.has(o) && this.nations[o]?.alive) {
+              seenNeighborIds.add(o);
+              borderNeighbors.push({ id: o, anchorX: ax, anchorY: ay });
+            }
+          }
+        }
+        x += step;
+      }
+    }
+
+    const distantBorders = this.borderContacts.get(n.id);
+    if (distantBorders) {
+      for (const [oid, pos] of distantBorders.entries()) {
+        if (!seenNeighborIds.has(oid) && oid >= 0 && this.nations[oid]?.alive) {
+          seenNeighborIds.add(oid);
+          borderNeighbors.push({ id: oid, anchorX: pos[0], anchorY: pos[1] });
+        }
+      }
+    }
+
+    // Cheap nearby free-land island/coastal check (only runs in peacetime when useful)
+    let biggestNearbyFreePx = 0;
+    let bestNavalTarget: [number, number] | null = null;
+    const totalLand = Math.max(1, this.map.totalLandPixels);
+    const maxNavalRange = Math.max(540, width * 0.56);
+    const lastNaval = this.aiNavalTimer.get(n.id) ?? -999;
+    const navalCooldown = isAmbitious ? 4.0 : n.balanceArchetype === 'maritime' ? 4.6 : 7.0;
+    const navalReady = !isUnderAtk && activeWars.length === 0 && this.elapsedSeconds - lastNaval >= navalCooldown;
+
+    if (navalReady && (!hasFreeBorder || bestFreePx < Math.max(900, Math.round(totalLand * 0.012)))) {
+      let bestNavalScore = -1e9;
+      const clusterLim = Math.min(14, this.freeLandClusters.length);
+      for (let ci = 0; ci < clusterLim; ci++) {
+        const cl = this.freeLandClusters[ci];
+        const pts = cl.shorePoints.length > 0 ? cl.shorePoints : [[cl.x, cl.y] as [number, number]];
+        let closePt = pts[0];
+        let closeD = Math.hypot(closePt[0] - n.x, closePt[1] - n.y);
+        for (let pi = 1; pi < pts.length; pi++) {
+          const d = Math.hypot(pts[pi][0] - n.x, pts[pi][1] - n.y);
+          if (d < closeD) {
+            closeD = d;
+            closePt = pts[pi];
+          }
+        }
+        if (closeD < 16 || closeD > maxNavalRange) continue;
+        if (cl.pixels > biggestNearbyFreePx) biggestNearbyFreePx = cl.pixels;
+        const sc = ((cl.pixels / totalLand) * 100) * 42 + Math.sqrt(cl.pixels) * 0.45 - (closeD / width) * 140;
+        if (sc > bestNavalScore) {
+          bestNavalScore = sc;
+          bestNavalTarget = closePt;
+        }
+      }
+    }
+
+    const fillRatio = n.troops / Math.max(1, n.troopCap);
+    const fDoc = this.fantasy ? this.fantasy.getDoctrine(n.id) : null;
+    const fNavalBias = fDoc ? fDoc.navalPreference : 0.4;
+    const allowNavalRush =
+      navalReady &&
+      bestNavalTarget !== null &&
+      biggestNearbyFreePx >= Math.max(600, Math.round(totalLand * 0.01)) &&
+      (bestFreePx === 0 || bestFreePx < biggestNearbyFreePx * (fNavalBias >= 0.72 ? 1.15 : 0.55)) &&
+      fillRatio >= (isAmbitious ? 0.22 : fNavalBias >= 0.72 || n.balanceArchetype === 'maritime' ? 0.19 : 0.28);
+    const needIslandEscape = navalReady && bestNavalTarget !== null && (borderNeighbors.length === 0 || !hasFreeBorder);
+
+    const doctrine = this.diplomacy.getProfile(n.id).primary;
+    const plan: LightweightPlanDecision = this.lightweightAI.evaluate(n, {
+      elapsedSeconds: this.elapsedSeconds,
+      protectionRemaining: this.protectionRemaining,
+      totalLandPixels: totalLand,
+      nations: this.nations,
+      activeWars,
+      isUnderAttack: isUnderAtk,
+      activeDeployedTroops,
+      borderNeighbors,
+      hasFreeBorder,
+      bestFreePx,
+      bestFreePos,
+      biggestNearbyFreePx,
+      bestTribeId,
+      bestTribePos,
+      bestTribeScore,
+      canNavalRush: allowNavalRush,
+      needIslandEscape,
+      doctrine,
+      fantasyAggressionBias: fDoc ? (fDoc.aggression - fDoc.defensivePreference) * 0.12 : 0,
+      fantasyNavalBias: fNavalBias,
+      getIncomingFrom: (atkId) => this.getIncomingHostileTroops(atkId, n.id),
+      getHostility: (otherId) => this.diplomacy.getRelation(n.id, otherId).hostility,
+      getActiveWarsCount: (nid) => this.getActiveWarsWith(nid).length,
+      isSameOrAllied: (aId, bId) => this.isSameOrAllied(aId, bId),
+      isTruceActive: (aId, bId) => this.diplomacy.isTruceActive(aId, bId, this.elapsedSeconds),
+      getChokepointHolderBonus: (nid) => {
+        for (let li = 0; li < this.landmarks.length; li++) {
+          const lm = this.landmarks[li];
+          if (lm.ownerId === nid && (lm.isChokepoint || lm.kind === 'canal')) return true;
+        }
+        return false;
+      },
+    });
+
+    n.targetReserveRatio = plan.reserveRatio;
+
+    // Lightweight Economy (throttled ~1.3s unless emergency under attack)
+    const mem = this.lightweightAI.getMemory(n.id);
+    const econDue =
+      !mem ||
+      this.elapsedSeconds - mem.lastEconAt >= 1.3 ||
+      (isUnderAtk && n.troops < n.troopCap * 0.24);
+    if (econDue) {
+      if (mem) mem.lastEconAt = this.elapsedSeconds;
+      this.manageAIEconomyLightweight(n, plan, activeWars, isUnderAtk, knownBuildings);
+    }
+
+    // Populate AI Debug Drawer trace cleanly (throttled unless plan changed)
+    const existingTrace = this.diplomacy.getDecisionTrace(n.id);
+    if (
+      !existingTrace ||
+      existingTrace.action !== plan.action ||
+      existingTrace.targetId !== plan.targetId ||
+      this.elapsedSeconds - existingTrace.timestamp >= 0.75
+    ) {
+      const homeReserve = Math.floor(n.troops * plan.reserveRatio);
+      const borderGuard = Math.floor(n.troops * (isUnderAtk ? 0.35 : 0.20));
+      const strikeForce = Math.max(0, Math.floor(n.troops) - homeReserve - borderGuard);
+      const tNation = plan.targetId !== null && plan.targetId >= 0 ? this.nations[plan.targetId] : null;
+      this.diplomacy.setDecisionTrace(n.id, {
+        nationId: n.id,
+        nationName: n.name,
+        doctrine,
+        priorityLevel:
+          plan.kind === 'defend' || plan.recallOtherWars
+            ? 1
+            : plan.kind === 'eliminate'
+            ? 2
+            : plan.kind === 'retaliate'
+            ? 3
+            : plan.kind === 'attack_neighbor'
+            ? 5
+            : plan.kind === 'expand_free' || plan.kind === 'naval_expand'
+            ? 6
+            : 7,
+        action: plan.action,
+        score: plan.kind === 'defend' ? 95 : plan.kind === 'eliminate' ? 88 : 65,
+        reason: `[Tier 1] ${plan.reason}`,
+        targetId: plan.targetId,
+        targetName: tNation?.name ?? null,
+        allocation: {
+          total: Math.floor(n.troops),
+          homeReserve,
+          borderGuard,
+          strikeForce,
+        },
+        frontCount: Math.max(activeWars.length, borderNeighbors.length),
+        situation:
+          plan.recallOtherWars
+            ? 'near_elimination'
+            : activeWars.length >= 3
+            ? 'multi_front_3plus'
+            : activeWars.length === 2
+            ? 'two_fronts'
+            : 'normal',
+        threatCount: borderNeighbors.length,
+        timestamp: this.elapsedSeconds,
+      });
+    }
+
+    if (plan.recallOtherWars) {
+      for (let wi = this.waves.length - 1; wi >= 0; wi--) {
+        const w = this.waves[wi];
+        if (w.ownerId === n.id && w.targetId >= 0 && w.targetId !== plan.targetId) {
+          this.queueReturningTroops(n.id, w.troops);
+          this.waveQueues.delete(w.id);
+          this.waveLastReinforceTime.delete(w.id);
+          this.waves.splice(wi, 1);
+        }
+      }
+      if (!isUnderAtk) return;
+    }
+
+    if (n.troops < 160) return;
+
+    if (plan.kind === 'naval_expand' && bestNavalTarget) {
+      const landing = this.findNearestLand(bestNavalTarget[0], bestNavalTarget[1], 14);
+      if (landing) {
+        const lo = this.ownerGrid[landing[1] * width + landing[0]];
+        if (lo === OWNER_FREE || lo === OWNER_SCORCHED) {
+          if (this.launchBoatToward(n, landing[0], landing[1], Math.min(0.32, Math.max(0.20, plan.sendPct)))) {
+            this.aiNavalTimer.set(n.id, this.elapsedSeconds);
+            return;
+          }
+        }
+      }
+    }
+
+    if (plan.anchor && plan.sendPct > 0) {
+      if (this.tryAIAttack(n, plan.anchor[0], plan.anchor[1], plan.sendPct, 'land')) {
+        return;
+      }
+    }
+
+    // Simple landlocked overseas target fallback (zero Dijkstra — just Euclidean nearest coastal enemy)
+    if (
+      !hasFreeBorder &&
+      this.protectionRemaining <= 0 &&
+      !isUnderAtk &&
+      this.elapsedSeconds - lastNaval >= navalCooldown &&
+      fillRatio >= 0.45 &&
+      doctrine !== 'naive_peacekeeper'
+    ) {
+      let bestFoe: Nation | null = null;
+      let bestDist = 1e9;
+      if (activeWars.length > 0) {
+        const wf = this.nations[activeWars[0]];
+        if (wf && wf.alive && !this.isSameOrAllied(n.id, wf.id) && !this.diplomacy.isTruceActive(n.id, wf.id, this.elapsedSeconds)) {
+          bestFoe = wf;
+        }
+      } else {
+        for (let fi = 0; fi < this.nations.length; fi++) {
+          const foe = this.nations[fi];
+          if (!foe || !foe.alive || foe.id === n.id || this.isSameOrAllied(n.id, foe.id)) continue;
+          if (seenNeighborIds.has(foe.id) || this.diplomacy.isTruceActive(n.id, foe.id, this.elapsedSeconds)) continue;
+          if (n.troops >= foe.troops * (isAmbitious ? 1.22 : 1.38)) {
+            const d = Math.hypot(foe.x - n.x, foe.y - n.y);
+            if (d <= maxNavalRange && d < bestDist) {
+              bestDist = d;
+              bestFoe = foe;
+            }
+          }
+        }
+      }
+      if (bestFoe) {
+        const coast = this.worldModel?.findClosestCoastCell(bestFoe.id, n.x, n.y) ?? [Math.round(bestFoe.x), Math.round(bestFoe.y)];
+        if (this.tryAIAttack(n, coast[0], coast[1], Math.min(0.35, Math.max(0.24, plan.sendPct)), 'naval')) {
+          this.aiNavalTimer.set(n.id, this.elapsedSeconds);
+        }
+      }
+    }
+  }
+
+  /**
+   * Lightweight Tier 1 Economy: emergency troop recall/surge + direct low-allocation building upgrades & placement.
+   */
+  private manageAIEconomyLightweight(
+    n: Nation,
+    plan: LightweightPlanDecision,
+    activeWars: number[],
+    isUnderAtk: boolean,
+    knownBuildings?: number
+  ): void {
+    const needsDefense = isUnderAtk || plan.kind === 'defend' || plan.recallOtherWars;
+
+    const lastReinf = this.aiLastReinforceTime.get(n.id) ?? -999;
+    const reinfCost = this.economyTuning.emergencyBaseCost;
+    if (
+      isUnderAtk &&
+      n.troops < n.troopCap * 0.24 &&
+      n.gold >= reinfCost * 1.8 &&
+      (this.returningTroops.get(n.id) || 0) <= 0 &&
+      this.elapsedSeconds - lastReinf >= Math.max(20, this.economyTuning.emergencyBaseCooldownSec * 2)
+    ) {
+      n.gold -= reinfCost;
+      const frac = Math.max(0.05, Math.min(0.6, this.economyTuning.emergencyTroopsPct / 100));
+      const add = Math.max(3000, Math.round(n.troopCap * frac));
+      this.queueReturningTroops(n.id, add);
+      this.aiLastReinforceTime.set(n.id, this.elapsedSeconds);
+      return;
+    }
+
+    // Quick upgrade of an owned structure if clearly affordable
+    if (n.gold >= 160_000 && (knownBuildings === undefined || knownBuildings > 0)) {
+      for (let bi = 0; bi < this.buildings.length; bi++) {
+        const b = this.buildings[bi];
+        if (b.ownerId !== n.id || b.level >= this.getBuildingMaxLevel(b.type)) continue;
+        if (b.type === 'launchpad' && b.level === 3 && !n.isSuperpower) continue;
+        const cost = this.getUpgradeCost(b, n);
+        if (n.gold >= cost + 35_000) {
+          this.upgradeBuilding(b, n);
+          return;
+        }
+      }
+    }
+
+    let myCount = knownBuildings ?? 0;
+    if (knownBuildings === undefined) {
+      for (const k in n.buildingCounts) myCount += n.buildingCounts[k] || 0;
+    }
+    const isAmbitious = n.ambitionTier === 'major' || n.ambitionTier === 'rising' || !!n.isSuperpower;
+    const maxBuildings = Math.min(isAmbitious ? 22 : 16, (isAmbitious ? 5 : 4) + Math.floor(n.pixels / 340));
+    if (myCount >= maxBuildings || n.gold < 75_000) return;
+
+    const cities = n.buildingCounts['city'] || 0;
+    const factories = n.buildingCounts['factory'] || 0;
+    const ports = n.buildingCounts['port'] || 0;
+    const fillRatio = n.troops / Math.max(1, n.troopCap);
+
+    let chosenSlot: BuildingSlotId | null = null;
+    if (needsDefense && n.gold >= this.getActionCost('bunker', n) + 8_000) {
+      chosenSlot = 'bunker';
+    } else if (factories < 3 && n.gold >= this.getActionCost('factory', n) + 12_000) {
+      chosenSlot = 'factory';
+    } else if ((fillRatio > 0.58 || cities < 2) && n.gold >= this.getActionCost('city', n) + 12_000) {
+      chosenSlot = 'city';
+    } else if (ports < 2 && n.gold >= this.getActionCost('port', n) + 12_000) {
+      chosenSlot = 'port';
+    } else if (this.gameplayMode !== 'classic' && activeWars.length > 0 && n.gold >= this.getActionCost('barracks', n) + 12_000) {
+      chosenSlot = 'barracks';
+    } else if (n.gold >= this.getActionCost('factory', n) + 25_000) {
+      chosenSlot = 'factory';
+    }
+
+    if (chosenSlot) {
+      const spot = this.getOptimalBuildSpot(n, chosenSlot);
+      if (spot) this.placeBuildingOrWeapon(n, chosenSlot, spot[0], spot[1]);
     }
   }
 
@@ -6322,16 +8103,17 @@ export class BlitzSimulation {
     // 1. Emergency troop mobilization ONLY when genuinely critical in active invasion,
     //    deployed smoothly into returningTroops so AI never pops an instant 1-frame refill!
     const lastReinf = this.aiLastReinforceTime.get(n.id) ?? -999;
-    const reinfCost = BLITZ_SIM_CONFIG.emergencyTroopsCost;
+    const reinfCost = this.economyTuning.emergencyBaseCost;
     if (
       isUnderAtk &&
       n.troops < n.troopCap * 0.24 &&
       n.gold >= reinfCost * 1.8 &&
       (this.returningTroops.get(n.id) || 0) <= 0 &&
-      this.elapsedSeconds - lastReinf >= 42
+      this.elapsedSeconds - lastReinf >= Math.max(20, this.economyTuning.emergencyBaseCooldownSec * 2)
     ) {
       n.gold -= reinfCost;
-      const add = Math.max(3000, Math.round(n.troopCap * BLITZ_SIM_CONFIG.emergencyTroopsFraction));
+      const frac = Math.max(0.05, Math.min(0.6, this.economyTuning.emergencyTroopsPct / 100));
+      const add = Math.max(3000, Math.round(n.troopCap * frac));
       this.queueReturningTroops(n.id, add);
       this.aiLastReinforceTime.set(n.id, this.elapsedSeconds);
       return;
@@ -6558,9 +8340,10 @@ export class BlitzSimulation {
     );
 
     if (action.kind === 'emergency_troops') {
-      const reinfCost = BLITZ_SIM_CONFIG.emergencyTroopsCost;
+      const reinfCost = this.economyTuning.emergencyBaseCost;
       n.gold -= reinfCost;
-      const add = Math.max(3000, Math.round(n.troopCap * BLITZ_SIM_CONFIG.emergencyTroopsFraction));
+      const frac = Math.max(0.05, Math.min(0.6, this.economyTuning.emergencyTroopsPct / 100));
+      const add = Math.max(3000, Math.round(n.troopCap * frac));
       this.queueReturningTroops(n.id, add);
       this.aiLastReinforceTime.set(n.id, this.elapsedSeconds);
       p5.econEmergencyMobilized++;
@@ -6667,5 +8450,452 @@ export class BlitzSimulation {
   public getTimeRemainingSeconds(): number | null {
     if (this.config.matchDurationMinutes === null) return null;
     return Math.max(0, this.config.matchDurationMinutes * 60 - this.elapsedSeconds);
+  }
+
+  // ═══ FANTASY MODE ISOLATED HELPERS ═══
+  private spawnFantasyNations(): void {
+    const fCfg = this.config.fantasyConfig;
+    if (!fCfg) return;
+    const { width, height } = this.map;
+    const scenario = FANTASY_SCENARIO_BY_ID[fCfg.scenarioId];
+    const pool = getPlayableFantasyFactions(fCfg.mapId);
+    const playerDef =
+      pool.find((f) => f.id === fCfg.playerFactionId) ||
+      FANTASY_FACTION_BY_ID[fCfg.playerFactionId] ||
+      pool[0];
+    if (!playerDef) return;
+
+    const maxCount = Math.max(8, Math.min(pool.length, fCfg.activeFactionLimit || 36));
+    const ordered = [
+      playerDef,
+      ...pool.filter((f) => f.id !== playerDef.id).sort((a, b) => Number(!!b.isMajor) - Number(!!a.isMajor)),
+    ].slice(0, maxCount);
+
+    // Tiny stronghold dots (~1% of previous footprint) so Dragonstone and island seats feel naturally minuscule
+    const baseStrongholdR =
+      this.config.worldSize === 'compact'
+        ? 3
+        : this.config.worldSize === 'standard'
+        ? 4
+        : this.config.worldSize === 'large'
+        ? 4
+        : 5;
+
+    ordered.forEach((def, idx) => {
+      const isPlayer = idx === 0;
+      const norm = fCfg.mapId === 'westeros' ? (def.westerosPos ?? def.knownWorldPos) : def.knownWorldPos;
+      const rawX = Math.max(6, Math.min(width - 7, Math.round(norm[0] * width)));
+      const rawY = Math.max(6, Math.min(height - 7, Math.round(norm[1] * height)));
+      const land = this.findNearestLand(rawX, rawY, Math.max(48, Math.round(width * 0.045))) || [
+        Math.floor(width / 2),
+        Math.floor(height / 2),
+      ];
+      const isDominantStart = isPlayer && !!scenario?.playerDominancePreset;
+      const baseArchetype: NonNullable<Nation['balanceArchetype']> =
+        def.id === 'greyjoy' || def.id === 'braavos' || def.id === 'redwyne' || def.id === 'stepstones'
+          ? 'maritime'
+          : def.id === 'arryn' || def.id === 'martell' || def.id === 'nights_watch'
+          ? 'fortress'
+          : def.id === 'dothraki' || def.id === 'free_folk'
+          ? 'rusher'
+          : 'curve_master';
+
+      const nation: Nation = {
+        id: idx,
+        code: def.code,
+        name: def.name,
+        color: def.color,
+        colorRgb: hexToRgb(def.color),
+        flag: def.flag,
+        isPlayer,
+        alive: true,
+        x: land[0],
+        y: land[1],
+        sumX: 0,
+        sumY: 0,
+        pixels: 0,
+        troops: Math.round((isDominantStart ? 48_000 : def.isMajor ? 6_500 : 4_800) * def.startingTroopsMult),
+        troopCap: isDominantStart ? 185_000 : 18_000,
+        gold: Math.round((isDominantStart ? 950_000 : 185_000) * def.startingGoldMult),
+        goldRate: 1400,
+        troopRate: 340,
+        allies: [],
+        tradingWith: [],
+        embargoed: [],
+        buildingCounts: {},
+        advantages: [],
+        pendingAdvantageChoices: 0,
+        attackBonus: def.bonusAttack,
+        growthBonus: def.bonusGrowth,
+        tradeBonus: def.bonusTrade,
+        defenseBonus: def.bonusDefense,
+        discountMult: def.bonusDiscount,
+        tribesConquered: 0,
+        countriesConquered: 0,
+        aiTimer: this.rng.range(0.04, 0.2),
+        personality: def.isMajor ? 'aggressive' : 'balanced',
+        nextMilestonePct: 0.4,
+        hasPlacedStart: true,
+        lastExpansionTime: 0,
+        ambitionTier: def.isMajor ? 'major' : 'normal',
+        isSuperpower: isDominantStart,
+        powerScore: 0,
+        risingSurgeRemaining: 0,
+        tradeBlockedTargets: [],
+        tradeRerouteLandmarkId: null,
+        balanceArchetype: baseArchetype,
+        targetReserveRatio: 0.28,
+      };
+      this.nations.push(nation);
+      this.fantasyFactionIdByNationId.set(idx, def.id);
+      const r = isDominantStart
+        ? Math.max(14, Math.round(baseStrongholdR * 4.5))
+        : def.isMajor
+        ? baseStrongholdR + 1
+        : baseStrongholdR;
+      this.paintBlob(land[0], land[1], r, idx, nation, 'free_only');
+      this.recomputeNationRates(nation);
+    });
+    this.playerId = 0;
+  }
+
+  /** Spawns lore-accurate regional neutral clans, mountain tribes, minor houses, plus frontier freeholds. */
+  private spawnFantasyNeutralClans(): void {
+    const fCfg = this.config.fantasyConfig;
+    if (!fCfg) return;
+    const { width, height, terrain } = this.map;
+    const zones = FANTASY_NEUTRAL_CLAN_ZONES.filter((z) => z.mapId === fCfg.mapId);
+    if (zones.length === 0) return;
+
+    const countScale =
+      this.config.worldSize === 'compact'
+        ? 0.78
+        : this.config.worldSize === 'standard'
+        ? 1.0
+        : this.config.worldSize === 'large'
+        ? 1.18
+        : 1.32;
+
+    const baseR =
+      this.config.worldSize === 'compact'
+        ? 3
+        : this.config.worldSize === 'standard'
+        ? 4
+        : this.config.worldSize === 'large'
+        ? 4
+        : 5;
+
+    // Keep neutral clans nicely separated from major house seats and each other
+    const nationClearance = Math.max(16, Math.round(Math.min(width, height) * 0.022));
+    const nationClearance2 = nationClearance * nationClearance;
+    const clanSpacing = Math.max(14, Math.round(Math.min(width, height) * 0.019));
+    const clanSpacing2 = clanSpacing * clanSpacing;
+
+    const romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+    let nextTribeId = this.tribes.length;
+
+    for (const zone of zones) {
+      const [x0n, y0n, x1n, y1n] = zone.bounds;
+      const x0 = Math.max(8, Math.floor(x0n * width));
+      const x1 = Math.min(width - 9, Math.ceil(x1n * width));
+      const y0 = Math.max(8, Math.floor(y0n * height));
+      const y1 = Math.min(height - 9, Math.ceil(y1n * height));
+      if (x1 <= x0 + 6 || y1 <= y0 + 6) continue;
+
+      const labelList: string[] = [];
+      const namedCount = Math.max(1, Math.min(zone.names.length, Math.round(zone.names.length * Math.min(1, countScale))));
+      for (let i = 0; i < namedCount; i++) labelList.push(zone.names[i]);
+
+      const extraCount =
+        zone.extraPrefix && zone.extraPrefix.length > 0 && zone.targetExtra
+          ? Math.max(0, Math.round(zone.targetExtra * countScale))
+          : 0;
+      for (let i = 0; i < extraCount; i++) {
+        const prefix = zone.extraPrefix![i % zone.extraPrefix!.length];
+        const suffix = romans[Math.floor(i / zone.extraPrefix!.length) % romans.length];
+        labelList.push(`${prefix} ${suffix}`);
+      }
+
+      for (const name of labelList) {
+        let placed = false;
+        for (let attempt = 0; attempt < 42; attempt++) {
+          const x = this.rng.int(x0, x1);
+          const y = this.rng.int(y0, y1);
+          const idx = y * width + x;
+          const t = terrain[idx];
+          if (t === 0 || this.ownerGrid[idx] !== OWNER_FREE) continue;
+          if (zone.terrains && zone.terrains.length > 0 && attempt < 24 && !zone.terrains.includes(t)) continue;
+
+          let blocked = false;
+          for (let ni = 0; ni < this.nations.length; ni++) {
+            const n = this.nations[ni];
+            const dx = n.x - x;
+            const dy = n.y - y;
+            if (dx * dx + dy * dy < nationClearance2) {
+              blocked = true;
+              break;
+            }
+          }
+          if (blocked) continue;
+
+          for (let ti = 0; ti < this.tribes.length; ti++) {
+            const tr = this.tribes[ti];
+            const dx = tr.x - x;
+            const dy = tr.y - y;
+            if (dx * dx + dy * dy < clanSpacing2) {
+              blocked = true;
+              break;
+            }
+          }
+          if (blocked) continue;
+
+          const radius = baseR + (attempt % 5 === 0 ? 1 : 0);
+          const tribe: Tribe = {
+            id: nextTribeId++,
+            name,
+            color: this.rng.pick(zone.palette),
+            x,
+            y,
+            troops: this.rng.int(zone.troopRange[0], zone.troopRange[1]),
+            alive: true,
+            radius,
+          };
+          this.tribes.push(tribe);
+          this.paintBlob(x, y, radius, tribeOwnerCode(tribe.id), undefined, 'free_only');
+          placed = true;
+          break;
+        }
+        if (!placed) continue;
+      }
+    }
+  }
+
+  public spawnWhiteWalkerNation(): number {
+    const existing = this.nations.find((n) => this.fantasy?.getHouseState(n.id)?.factionId === 'white_walkers');
+    if (existing) {
+      existing.alive = true;
+      existing.troops = Math.max(existing.troops, 65_000);
+      return existing.id;
+    }
+    const { width, height } = this.map;
+    const def = FANTASY_FACTION_BY_ID['white_walkers'];
+    const mapId = this.config.fantasyConfig?.mapId ?? 'westeros';
+    const norm = mapId === 'westeros' ? [0.49, 0.19] : [0.15, 0.16];
+    const land = this.findNearestLand(Math.round(norm[0] * width), Math.round(norm[1] * height), 60) || [
+      Math.floor(width * norm[0]),
+      Math.floor(height * norm[1]),
+    ];
+    const id = this.nations.length;
+    const ww: Nation = {
+      id,
+      code: 'WW',
+      name: def?.name ?? 'The White Walkers',
+      color: def?.color ?? '#38BDF8',
+      colorRgb: hexToRgb(def?.color ?? '#38BDF8'),
+      flag: def?.flag ?? { type: 'circle', colors: ['#0B172A', '#38BDF8'], accent: '#E0F2FE' },
+      isPlayer: false,
+      alive: true,
+      x: land[0],
+      y: land[1],
+      sumX: 0,
+      sumY: 0,
+      pixels: 0,
+      troops: 75_000,
+      troopCap: 320_000,
+      gold: 500_000,
+      goldRate: 5000,
+      troopRate: 2200,
+      allies: [],
+      tradingWith: [],
+      embargoed: [],
+      buildingCounts: {},
+      advantages: [],
+      pendingAdvantageChoices: 0,
+      attackBonus: 1.32,
+      growthBonus: 1.4,
+      tradeBonus: 0.4,
+      defenseBonus: 1.25,
+      discountMult: 1.0,
+      tribesConquered: 0,
+      countriesConquered: 0,
+      aiTimer: 0.12,
+      personality: 'aggressive',
+      nextMilestonePct: 0.5,
+      hasPlacedStart: true,
+      lastExpansionTime: this.elapsedSeconds,
+      ambitionTier: 'major',
+      isSuperpower: true,
+      powerScore: 100,
+      risingSurgeRemaining: 0,
+      tradeBlockedTargets: [],
+      tradeRerouteLandmarkId: null,
+      balanceArchetype: 'rusher',
+      targetReserveRatio: 0.16,
+    };
+    this.nations.push(ww);
+    this.fantasyFactionIdByNationId.set(id, 'white_walkers');
+    this.diplomacy.initNations(this.nations);
+    this.paintBlob(land[0], land[1], Math.round(Math.min(width, height) * 0.08), id, ww, 'all', undefined, id);
+    if (this.fantasy) {
+      this.fantasy.factionIdToNationId.set('white_walkers', id);
+      this.fantasy.houses.set(id, {
+        factionId: 'white_walkers',
+        nationId: id,
+        prestige: 900,
+        prestigeTier: 'Respected',
+        achievements: ['Shattered the Wall'],
+        majorVictories: 0,
+        majorDefeats: 0,
+        betrayalsCommitted: 0,
+        liegeId: null,
+        vassalIds: [],
+        loyalty: 100,
+        autonomy: 100,
+        isIronThroneHolder: false,
+        hasIronThroneClaim: false,
+        regionalClaims: [],
+        isExtinct: false,
+        dynastyHeirName: 'Night King',
+        primaryUnit: 'heavy_infantry',
+        secondaryUnit: 'light_cavalry',
+        unitCounts: { heavy_infantry: 75000 },
+        siegeEngines: {},
+        shipCounts: {},
+        resources: { gold: 0, food: 0, iron: 0, timber: 0, stone: 0, rare_metals: 0, valyrian_steel: 0, dragonglass: 0 },
+        supplyEfficiency: 1,
+        unsuppliedPenalty: 0,
+        winterPrep: 1,
+        dragonEggCount: 0,
+        dragonEggProgress: 0,
+        dragonglassArmed: false,
+        marriages: [],
+      });
+    }
+    this.recomputeNationRates(ww);
+    this.dirtyFull = true;
+    this.labelsDirty = true;
+    return id;
+  }
+
+  public damageNationAt(
+    targetNationId: number,
+    x: number,
+    y: number,
+    radius: number,
+    troopDmg: number,
+    attackerId: number
+  ): void {
+    const target = targetNationId >= 0 ? this.nations[targetNationId] : undefined;
+    if (target && target.alive) {
+      target.troops = Math.max(0, target.troops - troopDmg);
+      // Softly scorch immediate blast ring
+      const { width, height } = this.map;
+      const r2 = radius * radius * 0.45;
+      const x0 = Math.max(0, Math.floor(x - radius));
+      const y0 = Math.max(0, Math.floor(y - radius));
+      const x1 = Math.min(width - 1, Math.ceil(x + radius));
+      const y1 = Math.min(height - 1, Math.ceil(y + radius));
+      for (let py = y0; py <= y1; py++) {
+        for (let px = x0; px <= x1; px++) {
+          const dx = px - x;
+          const dy = py - y;
+          if (dx * dx + dy * dy <= r2) {
+            const idx = py * width + px;
+            if (this.ownerGrid[idx] === targetNationId) {
+              this.setOwner(idx, OWNER_SCORCHED, attackerId);
+              this.scorchTimer[idx] = 8.0;
+              this.scorchedCells.push(idx);
+            }
+          }
+        }
+      }
+      // setOwner already updated dirtyPixels + localized dirty chunk bounds!
+      this.labelsDirty = true;
+    } else {
+      // Damage any hostile nations inside blast radius
+      const { width, height } = this.map;
+      const cx = Math.max(0, Math.min(width - 1, Math.floor(x)));
+      const cy = Math.max(0, Math.min(height - 1, Math.floor(y)));
+      const oid = this.ownerGrid[cy * width + cx];
+      if (oid >= 0 && oid !== attackerId && this.nations[oid]?.alive) {
+        this.damageNationAt(oid, x, y, radius, troopDmg, attackerId);
+      }
+    }
+  }
+
+  public createFantasySnapshot(label: string): FantasySaveSnapshot | null {
+    if (!this.fantasy || !this.config.fantasyConfig) return null;
+    const fData = this.fantasy.serializeState();
+    return {
+      version: 1,
+      savedAt: new Date().toISOString(),
+      label,
+      config: { ...this.config.fantasyConfig, expansionControls: { ...this.expansionControls }, expansionDesign: this.expansionDesign },
+      blitzConfig: { ...this.config, expansionControls: { ...this.expansionControls }, expansionDesign: this.expansionDesign },
+      elapsedSeconds: this.elapsedSeconds,
+      protectionRemaining: this.protectionRemaining,
+      stage: this.stage,
+      playerId: this.playerId,
+      winnerId: this.winnerId,
+      winReason: this.winReason,
+      ownerGridRle: encodeOwnerGridRle(this.ownerGrid),
+      gridWidth: this.map.width,
+      gridHeight: this.map.height,
+      nations: this.nations.map((n) => ({ ...n })),
+      buildings: this.buildings.map((b) => ({ ...b })),
+      landmarks: this.landmarks.map((l) => ({ ...l })),
+      ...fData,
+    };
+  }
+
+  public loadFantasySnapshot(snapshot: FantasySaveSnapshot): boolean {
+    if (!this.fantasy) return false;
+    if (snapshot.gridWidth !== this.map.width || snapshot.gridHeight !== this.map.height) return false;
+    const decoded = decodeOwnerGridRle(snapshot.ownerGridRle, this.ownerGrid.length);
+    this.ownerGrid.set(decoded);
+    this.elapsedSeconds = snapshot.elapsedSeconds;
+    this.protectionRemaining = snapshot.protectionRemaining;
+    this.stage = (snapshot.stage as GameStage) || 'PLAYING';
+    this.playerId = snapshot.playerId;
+    this.winnerId = snapshot.winnerId;
+    this.winReason = snapshot.winReason;
+    this.nations = (snapshot.nations as Nation[]).map((n) => ({ ...n }));
+    this.buildings = (snapshot.buildings as PlacedBuilding[]).map((b) => ({ ...b }));
+    this.buildingAtCell.clear();
+    for (const b of this.buildings) {
+      this.buildingAtCell.set(Math.floor(b.y) * this.map.width + Math.floor(b.x), b);
+    }
+    this.landmarks = (snapshot.landmarks as Landmark[]).map((l) => ({ ...l }));
+    this.waves = [];
+    this.waveQueues.clear();
+    this.waveLastReinforceTime.clear();
+    this.fantasy.restoreState({
+      houses: snapshot.houses,
+      holdings: snapshot.holdings,
+      sieges: snapshot.sieges,
+      dragons: snapshot.dragons,
+      treasury: snapshot.treasury,
+      marriages: snapshot.marriages,
+      smugglingRoutes: snapshot.smugglingRoutes,
+      season: snapshot.season,
+      seasonProgress: snapshot.seasonProgress,
+      winterThreat: snapshot.winterThreat,
+      chronicle: snapshot.chronicle,
+      campaignObjectivesDone: snapshot.campaignObjectivesDone,
+    });
+    this.rebuildBlockMasks();
+    this.dirtyFull = true;
+    this.mapRevision++;
+    this.labelsDirty = true;
+    this.initLandmassTracking();
+    this.recomputeAllLabelAnchors();
+    this.recomputeFreeLandComponents();
+    this.aiScheduler.reset();
+    this.tier2ActiveNations.clear();
+    this.lastLossAlertPx.clear();
+    this.updateMajorPowerClassification();
+    this.stepTier2Promotion();
+    this.uiNotify?.();
+    return true;
   }
 }

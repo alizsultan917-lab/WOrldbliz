@@ -515,6 +515,9 @@ function testIntegrationAndIsolation(): void {
   classic.getPlayer().isPlayer = false;
   adv1.getPlayer().isPlayer = false;
   adv2.getPlayer().isPlayer = false;
+  classic.isSpectating = true;
+  adv1.isSpectating = true;
+  adv2.isSpectating = true;
   classic.startNow();
   adv1.startNow();
   adv2.startNow();
@@ -523,7 +526,22 @@ function testIntegrationAndIsolation(): void {
   (adv1 as unknown as { protectionRemaining: number }).protectionRemaining = 0;
   (adv2 as unknown as { protectionRemaining: number }).protectionRemaining = 0;
 
-  for (let i = 0; i < 60 * 30; i++) {
+  for (let i = 0; i < 60 * 10; i++) {
+    classic.step(1 / 60);
+    adv1.step(1 / 60);
+    adv2.step(1 / 60);
+  }
+
+  // Consolidate identically to 10 major powers so Tier 2 & Phase 5 economic intelligence engage
+  for (const sim of [classic, adv1, adv2]) {
+    const alive = sim.nations.filter((n) => n.alive).sort((a, b) => b.pixels - a.pixels);
+    const internal = sim as unknown as { eliminateNation: (id: number, killerId: number) => void };
+    for (let i = 10; i < alive.length; i++) {
+      internal.eliminateNation(alive[i].id, alive[i % 10].id);
+    }
+  }
+
+  for (let i = 0; i < 60 * 15; i++) {
     classic.step(1 / 60);
     adv1.step(1 / 60);
     adv2.step(1 / 60);
@@ -534,14 +552,14 @@ function testIntegrationAndIsolation(): void {
 
   const p5 = adv1.getPhase5Metrics()!;
   const m = adv1.getAdvancedAIMetrics()!;
-  assert(p5 !== null && p5.econEvals > 0, `Advanced mode runs Phase 5 economic evaluations (econEvals=${p5?.econEvals})`);
+  assert(p5 !== null && p5.econEvals > 0, `Advanced mode runs Phase 5 economic evaluations for Tier 2 powers (econEvals=${p5?.econEvals})`);
   assert(p5.econBuilds + p5.econUpgrades + p5.econSavedReserve > 0, 'Advanced mode records build/upgrade/save decisions');
   assert(
     m.campaignsAborted === m.campaignsFailed + m.campaignsDiplomaticCancel + m.campaignsInterrupted,
     `Campaign abort telemetry sums cleanly (abort=${m.campaignsAborted}, fail=${m.campaignsFailed}, diplo=${m.campaignsDiplomaticCancel}, inter=${m.campaignsInterrupted})`
   );
 
-  // Bit-for-bit determinism check for identical seeds
+  // Bit-for-bit determinism check for identical seeds across Tier 1 & Tier 2
   const px1 = adv1.nations.map((n) => `${n.id}:${n.pixels}:${Math.round(n.troops)}:${Math.round(n.gold)}`).join('|');
   const px2 = adv2.nations.map((n) => `${n.id}:${n.pixels}:${Math.round(n.troops)}:${Math.round(n.gold)}`).join('|');
   assert(px1 === px2, 'Identical seeds produce bit-for-bit reproducible Phase 5 Advanced Blitz outcomes');

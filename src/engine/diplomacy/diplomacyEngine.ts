@@ -86,7 +86,15 @@ export interface DiplomacyCallbacks {
   onAidTransfer?: (fromId: number, toId: number, amount: number, purpose: TroopDeployment['purpose']) => void;
   /** When true, only the human player nation may transfer/send troops to another nation. */
   onlyPlayerCanSendTroops?: boolean;
+  /** When true (Classic Mode), only the human player may break, cancel, switch, or betray an alliance. */
+  onlyPlayerCanBreakAlliance?: boolean;
+  /** Returns alliance duration in seconds (Classic Mode) or null for indefinite alliances. */
+  getAllianceDurationSec?: () => number | null;
+  /** Seconds before expiration during which nations can renew an alliance (default 50). */
+  allianceRenewalWindowSec?: number;
 }
+
+export const ALLIANCE_RENEWAL_WINDOW_SEC = 50;
 
 export interface AdvancedDiplomacyPolicy {
   evaluateAlliance?: (ctx: {
@@ -156,6 +164,7 @@ export class DiplomacyEngine {
   private nextId = 1;
   private lastMemoryDecayTime = 0;
   private advancedPolicy: AdvancedDiplomacyPolicy | null = null;
+  private renewalNotifiedByTreaty: Map<number, number> = new Map();
 
   public setAdvancedPolicy(policy: AdvancedDiplomacyPolicy | null): void {
     this.advancedPolicy = policy;
@@ -191,6 +200,7 @@ export class DiplomacyEngine {
     this.truces.clear();
     this.peaceBetrayalCount.clear();
     this.lastPeaceOfferTimes.clear();
+    this.renewalNotifiedByTreaty.clear();
 
     for (const n of nations) {
       const forced = forcedDoctrines?.[n.id];
@@ -512,7 +522,13 @@ export class DiplomacyEngine {
     const hadPeaceTreaty = hadActiveTruce || violated.some((t) => t.type === 'nap');
     const wasAlly = attacker.allies.includes(defender.id);
 
-    if (violated.length > 0 || wasAlly || hadActiveTruce) {
+    // Classic Mode lock: AI nations may never betray or break an active alliance by attacking.
+    const isLockedAiBetrayal =
+      this.cb.onlyPlayerCanBreakAlliance === true &&
+      !attacker.isPlayer &&
+      (wasAlly || violated.some((t) => this.isAllianceTreatyType(t.type)));
+
+    if (!isLockedAiBetrayal && (violated.length > 0 || wasAlly || hadActiveTruce)) {
       for (const t of violated) t.active = false;
       // Immediately clear the truce so the victim can retaliate freely!
       this.truces.delete(pairKey(attacker.id, defender.id));
@@ -632,6 +648,12 @@ export class DiplomacyEngine {
     );
     if (existing) return existing;
 
+    const defaultDur =
+      options?.durationSec === undefined && this.isAllianceTreatyType(type)
+        ? (this.cb.getAllianceDurationSec?.() ?? null)
+        : null;
+    const effectiveDur = options?.durationSec ?? defaultDur;
+
     const treaty: Treaty = {
       id: this.nextId++,
       type,
@@ -640,7 +662,7 @@ export class DiplomacyEngine {
       leaderId: options?.leaderId,
       targetEnemyId: options?.targetEnemyId,
       createdAt: now,
-      expiresAt: options?.durationSec ? now + options.durationSec : null,
+      expiresAt: effectiveDur && effectiveDur > 0 ? now + effectiveDur : null,
       active: true,
     };
     this.treaties.push(treaty);
@@ -704,6 +726,87 @@ export class DiplomacyEngine {
     );
 
     return treaty;
+  }
+
+  public isAllianceTreatyType(type: TreatyType): boolean {
+    return type === 'defensive_alliance' || type === 'offensive_alliance' || type === 'protectorate';
+  }
+
+  public getAllianceRenewalWindowSec(): number {
+    return Math.max(10, Math.round(this.cb.allianceRenewalWindowSec ?? ALLIANCE_RENEWAL_WINDOW_SEC));
+  }
+
+  public getActiveAllianceTreaty(aId: number, bId: number): Treaty | undefined {
+    return this.treaties.find(
+      (t) =>
+        t.active &&
+        this.isAllianceTreatyType(t.type) &&
+        ((t.nationA === aId && t.nationB === bId) || (t.nationA === bId && t.nationB === aId))
+    );
+  }
+
+  /** Remaining seconds for a timed alliance treaty, or null if indefinite / not allied. */
+  public getAllianceRemainingSec(aId: number, bId: number, now: number): number | null {
+    const t = this.getActiveAllianceTreaty(aId, bId);
+    if (!t || t.expiresAt === null) return null;
+    return Math.max(0, t.expiresAt - now);
+  }
+
+  /** True when an active timed alliance is within the final renewal window (default 50s). */
+  public canRenewAlliance(aId: number, bId: number, now: number): boolean {
+    const rem = this.getAllianceRemainingSec(aId, bId, now);
+    if (rem === null || rem <= 0) return false;
+    return rem <= this.getAllianceRenewalWindowSec();
+  }
+
+  /** Renew an active timed alliance for another full duration term. */
+  public renewAlliance(a: DiplomacyNationState, b: DiplomacyNationState, now: number): boolean {
+    const t = this.getActiveAllianceTreaty(a.id, b.id);
+    if (!t || t.expiresAt === null) return false;
+    const rem = t.expiresAt - now;
+    if (rem <= 0 || rem > this.getAllianceRenewalWindowSec()) return false;
+
+    const durationSec = this.cb.getAllianceDurationSec?.() ?? 180;
+    if (!durationSec || durationSec <= 0) return false;
+
+    t.expiresAt = now + durationSec;
+    this.renewalNotifiedByTreaty.delete(t.id);
+
+    // Clear any pending renewal prompts for this pair
+    for (const p of this.proposals) {
+      if (
+        p.kind === 'alliance_renewal' &&
+        (p.status === 'pending' || p.status === 'delayed') &&
+        ((p.fromId === a.id && p.toId === b.id) || (p.fromId === b.id && p.toId === a.id))
+      ) {
+        p.status = 'accepted';
+      }
+    }
+
+    const relAB = this.getRelation(a.id, b.id);
+    const relBA = this.getRelation(b.id, a.id);
+    relAB.trust = clamp(relAB.trust + 4);
+    relBA.trust = clamp(relBA.trust + 4);
+    relAB.friendliness = clamp(relAB.friendliness + 4);
+    relBA.friendliness = clamp(relBA.friendliness + 4);
+    this.pushMemory(relAB, { timestamp: now, kind: 'cooperation', impact: 6, summary: `Renewed alliance with ${b.name}.` });
+    this.pushMemory(relBA, { timestamp: now, kind: 'cooperation', impact: 6, summary: `Renewed alliance with ${a.name}.` });
+
+    const mins = Math.floor(durationSec / 60);
+    const secs = durationSec % 60;
+    const durLabel = mins > 0 ? (secs > 0 ? `${mins}m ${secs}s` : `${mins}m`) : `${secs}s`;
+    this.emitEvent(
+      'alliance_renewed',
+      a.id,
+      [b.id],
+      now,
+      'alliance renewal',
+      'renewed',
+      `Extended for ${durLabel}`,
+      `${a.name} and ${b.name} renewed their alliance for ${durLabel}.`,
+      'success'
+    );
+    return true;
   }
 
   /**
@@ -1389,6 +1492,28 @@ export class DiplomacyEngine {
     now: number,
     options?: { reason?: string; attackingImmediately?: boolean; advanceNoticeGiven?: boolean; goldOffered?: number }
   ): TerminationOutcome {
+    // Classic Mode lock: only the human player may break or terminate an alliance.
+    if (this.cb.onlyPlayerCanBreakAlliance && !breaker.isPlayer) {
+      return {
+        accepted: false,
+        classification: 'peaceful_withdrawal',
+        approach,
+        severity: 0,
+        trustDelta: 0,
+        hostilityDelta: 0,
+        respectDelta: 0,
+        reputationDelta: 0,
+        cooperationDelta: 0,
+        alliancePenaltyDelta: 0,
+        reactionKind: 'neutral',
+        summary: `${breaker.name} cannot break alliances in Classic Mode.`,
+        dominoEvents: [],
+        approvingNations: [],
+        disapprovingNations: [],
+        goldPaid: 0,
+      };
+    }
+
     const outcome = this.evaluateTerminationConsequences(breaker, formerAlly, approach, nations, now, options);
 
     // Advance notice delays actual termination & lowers penalties!
@@ -1583,7 +1708,12 @@ export class DiplomacyEngine {
       }
 
       // Domino effect: existing allies reconsider their pact if severity is high!
-      if (other.allies.includes(breaker.id) && !other.isPlayer && outcome.severity >= 64) {
+      if (
+        other.allies.includes(breaker.id) &&
+        !other.isPlayer &&
+        !this.cb.onlyPlayerCanBreakAlliance &&
+        outcome.severity >= 64
+      ) {
         const leaveChance =
           oProf.primary === 'honour_bound'
             ? 0.42
@@ -1666,6 +1796,7 @@ export class DiplomacyEngine {
     reason: string,
     unexpected = false
   ): boolean {
+    if (this.cb.onlyPlayerCanBreakAlliance && !switcher.isPlayer) return false;
     const sProf = this.getProfile(switcher.id);
     if (now - sProf.lastAllegianceSwitchTime < SWITCH_COOLDOWN) return false;
     if (oldAlly.id === newPartner.id) return false;
@@ -2035,9 +2166,23 @@ export class DiplomacyEngine {
           c.memberIds.push(to.id);
           this.emitEvent('coalition_formed', to.id, [c.targetId], now, 'joined coalition', 'accepted', `Joined ${c.name}`, `${to.name} joined ${c.name} against ${nations[c.targetId]?.name}.`, 'info');
         }
+      } else if (p.kind === 'alliance_renewal') {
+        this.renewAlliance(from, to, now);
       } else if (p.kind === 'ultimatum' && p.ultimatumDemand === 'sign_nap') {
         this.signTreaty('nap', from, to, now, { durationSec: 120 });
       }
+    } else if (p.kind === 'alliance_renewal') {
+      this.emitEvent(
+        'alliance_expired',
+        to.id,
+        [from.id],
+        now,
+        'renewal declined',
+        'declined',
+        'Alliance will expire at end of current term',
+        `${to.name} declined to renew the alliance with ${from.name}.`,
+        'info'
+      );
     } else {
       const relFT = this.getRelation(from.id, to.id);
       relFT.trust = clamp(relFT.trust - (p.kind === 'troop_demand' || p.kind === 'ultimatum' ? 14 : 4));
@@ -2452,9 +2597,94 @@ export class DiplomacyEngine {
     }
     this.proposals = this.proposals.filter((p) => p.status === 'pending' || now - p.createdAt < 120);
 
+    const renewalWindow = this.getAllianceRenewalWindowSec();
     for (const t of this.treaties) {
-      if (t.active && t.expiresAt !== null && t.expiresAt <= now) {
+      if (!t.active || t.expiresAt === null) continue;
+      const remaining = t.expiresAt - now;
+      if (remaining <= 0) {
         t.active = false;
+        this.renewalNotifiedByTreaty.delete(t.id);
+        if (this.isAllianceTreatyType(t.type)) {
+          const a = nations[t.nationA];
+          const b = nations[t.nationB];
+          const stillHasAlliance = this.treaties.some(
+            (o) =>
+              o.active &&
+              this.isAllianceTreatyType(o.type) &&
+              ((o.nationA === t.nationA && o.nationB === t.nationB) ||
+                (o.nationA === t.nationB && o.nationB === t.nationA))
+          );
+          if (!stillHasAlliance && a && b) {
+            this.syncAlliesArray(a, b, false);
+            this.withdrawDeploymentsBetween(a.id, b.id, nations, now, 'alliance term expired');
+            for (const p of this.proposals) {
+              if (
+                p.kind === 'alliance_renewal' &&
+                (p.status === 'pending' || p.status === 'delayed') &&
+                ((p.fromId === a.id && p.toId === b.id) || (p.fromId === b.id && p.toId === a.id))
+              ) {
+                p.status = 'expired';
+              }
+            }
+            this.emitEvent(
+              'alliance_expired',
+              a.id,
+              [b.id],
+              now,
+              'term completed',
+              'expired',
+              'Expired peacefully — no betrayal penalty',
+              `The alliance between ${a.name} and ${b.name} expired.`,
+              'info'
+            );
+          }
+        }
+        continue;
+      }
+
+      // Within the final renewal window (default 50s): prompt player or auto-renew friendly AI-AI pacts
+      if (this.isAllianceTreatyType(t.type) && remaining <= renewalWindow) {
+        const lastNotifiedExpiry = this.renewalNotifiedByTreaty.get(t.id);
+        if (lastNotifiedExpiry !== t.expiresAt) {
+          this.renewalNotifiedByTreaty.set(t.id, t.expiresAt);
+          const a = nations[t.nationA];
+          const b = nations[t.nationB];
+          if (a?.alive && b?.alive) {
+            if (a.isPlayer || b.isPlayer) {
+              const player = a.isPlayer ? a : b;
+              const partner = a.isPlayer ? b : a;
+              const alreadyPending = this.proposals.some(
+                (p) =>
+                  p.kind === 'alliance_renewal' &&
+                  (p.status === 'pending' || p.status === 'delayed') &&
+                  ((p.fromId === partner.id && p.toId === player.id) ||
+                    (p.fromId === player.id && p.toId === partner.id))
+              );
+              if (!alreadyPending) {
+                const proposal: DiplomaticProposal = {
+                  id: this.nextId++,
+                  kind: 'alliance_renewal',
+                  fromId: partner.id,
+                  toId: player.id,
+                  createdAt: now,
+                  expiresAt: t.expiresAt,
+                  message: `${partner.name} offers to renew your alliance (${Math.ceil(remaining)}s remaining).`,
+                  status: 'pending',
+                  toastRemaining: 8.0,
+                  filedInInbox: false,
+                };
+                this.proposals.push(proposal);
+                this.cb.onPlayerProposal?.(proposal);
+              }
+            } else {
+              const relAB = this.getRelation(a.id, b.id);
+              const relBA = this.getRelation(b.id, a.id);
+              if (relAB.trust >= 35 && relBA.trust >= 35 && relAB.hostility < 60 && relBA.hostility < 60) {
+                this.renewAlliance(a, b, now);
+              }
+            }
+          }
+        }
       }
     }
 
@@ -2465,6 +2695,7 @@ export class DiplomacyEngine {
         this.pendingNotices.splice(i, 1);
         const f = nations[pn.fromId];
         const t = nations[pn.toId];
+        if (this.cb.onlyPlayerCanBreakAlliance && f && !f.isPlayer) continue;
         if (f?.alive && t?.alive && f.allies.includes(t.id)) {
           this.terminateAllianceWithApproach(f, t, 'advance_notice', nations, now, {
             reason: pn.reason,
@@ -2547,8 +2778,21 @@ export class DiplomacyEngine {
     }
 
     // Per-nation staggered autonomous diplomacy reassessment
-    const alive = nations.filter((n) => n.alive);
-    for (const n of alive) {
+    const alive: DiplomacyNationState[] = [];
+    let cachedLeader: DiplomacyNationState | null = null;
+    let bestLeaderPx = -1;
+    for (let i = 0; i < nations.length; i++) {
+      const x = nations[i];
+      if (x && x.alive) {
+        alive.push(x);
+        if (x.pixels > bestLeaderPx) {
+          bestLeaderPx = x.pixels;
+          cachedLeader = x;
+        }
+      }
+    }
+    for (let ai = 0; ai < alive.length; ai++) {
+      const n = alive[ai];
       if (n.isPlayer) continue;
       const prof = this.getProfile(n.id);
       const wars = this.cb.getActiveWarsWith(n.id);
@@ -2567,7 +2811,7 @@ export class DiplomacyEngine {
       const share = n.pixels / Math.max(1, this.cb.getTotalLandPixels());
       if (share > 0.22) evolveProfileOnEvent(prof, 'became_hegemon');
 
-      this.evaluateNationDiplomacy(n, alive, wars, now, nations);
+      this.evaluateNationDiplomacy(n, alive, wars, now, nations, cachedLeader);
     }
   }
 
@@ -2693,15 +2937,26 @@ export class DiplomacyEngine {
     return Array.from(this.decisions.values()).sort((a, b) => a.priorityLevel - b.priorityLevel || b.score - a.score);
   }
 
+  public setDecisionTrace(nationId: number, trace: NationAIDecisionTrace): void {
+    this.decisions.set(nationId, trace);
+  }
+
   public evaluateNationDecision(
     n: DiplomacyNationState,
     allNations: DiplomacyNationState[],
-    now: number
+    now: number,
+    cachedLeader?: DiplomacyNationState | null
   ): NationAIDecisionTrace {
     const prof = this.getProfile(n.id);
     const activeWars = this.cb.getActiveWarsWith(n.id);
     const isUnderAttack = this.cb.isUnderAttack(n.id);
-    const neighbors = allNations.filter((x) => x?.alive && x.id !== n.id && this.cb.isNeighbor(n.id, x.id));
+    const neighbors: DiplomacyNationState[] = [];
+    for (let i = 0; i < allNations.length; i++) {
+      const x = allNations[i];
+      if (x && x.alive && x.id !== n.id && this.cb.isNeighbor(n.id, x.id)) {
+        neighbors.push(x);
+      }
+    }
     const coal = this.getCoalitionFor(n.id);
     const trace = evaluateStrategicDecision({
       nation: n,
@@ -2721,6 +2976,7 @@ export class DiplomacyEngine {
       isAllyWith: (a, b) => !!allNations[a]?.allies.includes(b),
       prevDecision: this.decisions.get(n.id),
       randomJitter: this.rng.range(-4, 4),
+      cachedLeader,
     });
     this.decisions.set(n.id, trace);
     return trace;
@@ -2731,13 +2987,14 @@ export class DiplomacyEngine {
     alive: DiplomacyNationState[],
     wars: number[],
     now: number,
-    allNations: DiplomacyNationState[]
+    allNations: DiplomacyNationState[],
+    cachedLeader?: DiplomacyNationState | null
   ): void {
     const prof = this.getProfile(n.id);
     const w = getEffectiveWeights(prof);
 
     // Run unified 8-priority strategic decision loop and record traceable debug decision!
-    const decision = this.evaluateNationDecision(n, allNations, now);
+    const decision = this.evaluateNationDecision(n, allNations, now, cachedLeader);
 
     // Rule 1 & Rule 11: Near elimination -> pull ALL foreign troop deployments home to protect capital!
     if (decision.action === 'seek_peace_survival' || decision.action === 'retreat_consolidate') {
@@ -3003,40 +3260,43 @@ export class DiplomacyEngine {
     }
 
     // PRIORITY 6: Reassess existing alliances (break / switch allegiance!)
-    for (const aid of [...n.allies]) {
-      const ally = alive.find((x) => x.id === aid);
-      if (!ally) continue;
-      const rel = this.getRelation(n.id, ally.id);
+    // Disabled in Classic Mode where only the human player may break or betray an alliance.
+    if (!this.cb.onlyPlayerCanBreakAlliance) {
+      for (const aid of [...n.allies]) {
+        const ally = alive.find((x) => x.id === aid);
+        if (!ally) continue;
+        const rel = this.getRelation(n.id, ally.id);
 
-      const breakTriggers =
-        rel.assistanceRefused >= 3 ||
-        rel.betrayalCount > 0 ||
-        (w.betrayalThreshold < 0.42 && this.effectivePower(ally) < this.effectivePower(n) * 0.42 && this.cb.isUnderAttack(ally.id)) ||
-        (rel.hostility > 58);
+        const breakTriggers =
+          rel.assistanceRefused >= 3 ||
+          rel.betrayalCount > 0 ||
+          (w.betrayalThreshold < 0.42 && this.effectivePower(ally) < this.effectivePower(n) * 0.42 && this.cb.isUnderAttack(ally.id)) ||
+          (rel.hostility > 58);
 
-      if (breakTriggers && prof.primary !== 'honour_bound' && prof.primary !== 'naive_peacekeeper') {
-        // Check if opportunistic survivor / manipulator wants to switch allegiance to stronger rival
-        const rival = alive.find(
-          (x) =>
-            x.id !== n.id &&
-            x.id !== ally.id &&
-            !n.allies.includes(x.id) &&
-            this.effectivePower(x) > this.effectivePower(ally) * 1.4
-        );
-        if (rival && prof.traits.opportunism > 68 && this.rng.next() < 0.45) {
-          if (this.switchAllegiance(n, ally, rival, alive, now, 'better strategic opportunity')) return;
-        } else {
-          this.breakAlliance(n, ally, alive, now, rel.assistanceRefused >= 3 ? 'repeated refusals of aid' : rel.betrayalCount > 0 ? 'betrayal' : 'strategic divergence');
+        if (breakTriggers && prof.primary !== 'honour_bound' && prof.primary !== 'naive_peacekeeper') {
+          // Check if opportunistic survivor / manipulator wants to switch allegiance to stronger rival
+          const rival = alive.find(
+            (x) =>
+              x.id !== n.id &&
+              x.id !== ally.id &&
+              !n.allies.includes(x.id) &&
+              this.effectivePower(x) > this.effectivePower(ally) * 1.4
+          );
+          if (rival && prof.traits.opportunism > 68 && this.rng.next() < 0.45) {
+            if (this.switchAllegiance(n, ally, rival, alive, now, 'better strategic opportunity')) return;
+          } else {
+            this.breakAlliance(n, ally, alive, now, rel.assistanceRefused >= 3 ? 'repeated refusals of aid' : rel.betrayalCount > 0 ? 'betrayal' : 'strategic divergence');
+            return;
+          }
+        } else if (
+          now - prof.lastRandomEventTime > RANDOM_EVENT_COOLDOWN &&
+          prof.primary !== 'honour_bound' &&
+          this.rollRandom(this.randomness.unexpectedAllianceTermination, false)
+        ) {
+          prof.lastRandomEventTime = now;
+          this.breakAlliance(n, ally, alive, now, 'unexpected policy shift', true);
           return;
         }
-      } else if (
-        now - prof.lastRandomEventTime > RANDOM_EVENT_COOLDOWN &&
-        prof.primary !== 'honour_bound' &&
-        this.rollRandom(this.randomness.unexpectedAllianceTermination, false)
-      ) {
-        prof.lastRandomEventTime = now;
-        this.breakAlliance(n, ally, alive, now, 'unexpected policy shift', true);
-        return;
       }
     }
 

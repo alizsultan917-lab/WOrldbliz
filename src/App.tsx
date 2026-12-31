@@ -12,12 +12,16 @@ import {
   Bell,
   Bug,
   Building2,
+  Castle,
+  Coins,
   Crosshair,
   Crown,
   Factory,
   Flame,
+  Gauge,
   Handshake,
   HelpCircle,
+  Layers,
   Minus,
   Pause,
   Plane,
@@ -26,9 +30,12 @@ import {
   Radar,
   RadioTower,
   Rocket,
+  Save,
+  ScrollText,
   Shield,
   Ship,
   SlidersHorizontal,
+  Snowflake,
   Sparkles,
   Star,
   Swords,
@@ -43,13 +50,25 @@ import { AdvantagesModal, BlitzVictoryModal, BreakAllianceModal, DiplomacyModal,
 import { BlitzSetup } from './components/BlitzSetup';
 import { ExpansionControlsPanel } from './components/ExpansionControlsPanel';
 import { NotificationsHub } from './components/NotificationsHub';
+import { FantasySetup } from './components/fantasy/FantasySetup';
+import { FantasyHUDPanels, type FantasyPanelId } from './components/fantasy/FantasyHUDPanels';
 import { BLITZ_ERAS, formatShortNum } from './data/blitzEras';
-import { BLITZ_SIM_CONFIG, DEFAULT_EXPANSION_CONTROLS } from './config/blitzConfig';
+import { FANTASY_ERA_ACTIONS } from './data/fantasy/military';
+import {
+  BLITZ_SIM_CONFIG,
+  DEFAULT_EXPANSION_CONTROLS,
+  REFRESH_RATE_OPTIONS,
+  sanitizeAdvancedAIThreshold,
+  type SimRefreshRateHz,
+} from './config/blitzConfig';
 import { BlitzSimulation } from './engine/blitzSim';
+import { loadFantasyMapData } from './engine/fantasy/fantasyMap';
+import { loadFantasySettings, recordFantasyProgress, saveFantasySettings, type FantasySaveEntry } from './engine/fantasy/fantasyStorage';
 import { DOCTRINES } from './engine/diplomacy/doctrines';
 import { soundEngine } from './engine/sound';
 import { loadSavedSettings, saveConfigPatch, saveSettings } from './utils/settingsStorage';
 import type { BlitzConfig, BuildingSlotId } from './types/blitz';
+import type { FantasyConfig, FantasyMapLayerId, FantasyUnlockState, UniverseMode } from './types/fantasy';
 
 const SEND_PERCENTS = BLITZ_SIM_CONFIG.sendPercents;
 const SPEEDS: readonly number[] = BLITZ_SIM_CONFIG.speeds;
@@ -95,9 +114,11 @@ export default function App() {
   const [sim, setSim] = useState<BlitzSimulation | null>(null);
   const [, setTick] = useState(0);
   const [speed, setSpeed] = useState<number>(() => loadSavedSettings().gameSpeed);
+  const [tickRateHz, setTickRateHz] = useState<SimRefreshRateHz>(() => loadSavedSettings().tickRateHz);
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState<boolean>(() => loadSavedSettings().soundMuted);
   const [showHelp, setShowHelp] = useState(false);
+  const [showPerfSettings, setShowPerfSettings] = useState(false);
   const [showAdvantages, setShowAdvantages] = useState(false);
   const [showDiplomacy, setShowDiplomacy] = useState(false);
   const [diploTab, setDiploTab] = useState<'overview' | 'coalitions'>('overview');
@@ -109,14 +130,37 @@ export default function App() {
   const [viewport, setViewport] = useState({ x: 0, y: 0, w: 1, h: 1 });
   const [contextNationId, setContextNationId] = useState<number | null>(null);
   const [breakAllianceTargetId, setBreakAllianceTargetId] = useState<number | null>(null);
+  const [universeMode, setUniverseMode] = useState<UniverseMode>('classic');
+  const [fantasyConfig, setFantasyConfig] = useState<FantasyConfig>(() => loadFantasySettings().config);
+  const [fantasyUnlocks, setFantasyUnlocks] = useState<FantasyUnlockState>(() => loadFantasySettings().unlocks);
+  const [fantasyLoading, setFantasyLoading] = useState(false);
+  const [fantasyPanel, setFantasyPanel] = useState<FantasyPanelId>(null);
+  const [fantasyHouseId, setFantasyHouseId] = useState<number | null>(null);
+  const [dragonStrikeActiveId, setDragonStrikeActiveId] = useState<string | null>(null);
+  const recordedVictoryRef = useRef<BlitzSimulation | null>(null);
+  const notifyRafRef = useRef<number | null>(null);
 
   const mapRef = useRef<BlitzCanvasHandle>(null);
 
   const forceRefresh = useCallback(() => setTick((t) => t + 1), []);
+  // Coalesce multiple simulation UI notifications occurring within the same animation frame
+  const scheduleUiRefresh = useCallback(() => {
+    if (notifyRafRef.current !== null) return;
+    notifyRafRef.current = requestAnimationFrame(() => {
+      notifyRafRef.current = null;
+      setTick((t) => t + 1);
+    });
+  }, []);
 
   useEffect(() => {
     const saved = loadSavedSettings();
     soundEngine.muted = saved.soundMuted;
+    return () => {
+      if (notifyRafRef.current !== null) {
+        cancelAnimationFrame(notifyRafRef.current);
+        notifyRafRef.current = null;
+      }
+    };
   }, []);
 
   const launchGame = useCallback((config: BlitzConfig) => {
@@ -127,37 +171,165 @@ export default function App() {
       ...config,
       autoExpand: saved.autoExpand,
       sendPercent: saved.sendPercent,
+      tickRateHz: saved.tickRateHz,
     };
-    const s = new BlitzSimulation(fullConfig, () => setTick((t) => t + 1));
+    const s = new BlitzSimulation(fullConfig, scheduleUiRefresh);
     setSim(s);
     setSpeed(saved.gameSpeed);
+    setTickRateHz(saved.tickRateHz);
     setPaused(false);
     setContextNationId(null);
     setShowAdvantages(false);
+    setShowPerfSettings(false);
     setTimeout(() => {
       const p = s.getPlayer();
       mapRef.current?.focusPoint(p.x, p.y, config.mapRegion === 'world' ? 1.55 : 1.25);
     }, 60);
+  }, [scheduleUiRefresh]);
+
+  const updateFantasyConfig = useCallback((patch: Partial<FantasyConfig>) => {
+    setFantasyConfig((prev) => {
+      const next: FantasyConfig = {
+        ...prev,
+        ...patch,
+        expansionControls: patch.expansionControls
+          ? { ...prev.expansionControls, ...patch.expansionControls }
+          : prev.expansionControls,
+        economyTuning: patch.economyTuning
+          ? { ...prev.economyTuning, ...patch.economyTuning }
+          : prev.economyTuning,
+      };
+      saveFantasySettings({ config: next });
+      return next;
+    });
   }, []);
 
-  // Fixed-timestep simulation loop (frame-rate independent combat speed)
+  const launchFantasyGame = useCallback(async (overrideCfg?: FantasyConfig) => {
+    const cfg = overrideCfg ?? fantasyConfig;
+    soundEngine.playClick();
+    setFantasyLoading(true);
+    try {
+      const savedF = loadFantasySettings();
+      const mapData = await loadFantasyMapData(cfg.mapId, cfg.worldSize, cfg.seed);
+      const blitzCfg: BlitzConfig = {
+        mapRegion: 'world',
+        worldSize: cfg.worldSize,
+        startingEra: 'ancient',
+        matchDurationMinutes: cfg.matchDurationMinutes,
+        goalAreaPercent: cfg.goalAreaPercent,
+        difficulty: cfg.difficulty,
+        playerCountryName: cfg.playerFactionId,
+        playerCountryCode: cfg.playerFactionId.slice(0, 2).toUpperCase(),
+        seed: cfg.seed,
+        diplomacyRandomnessEnabled: cfg.diplomacyRandomnessEnabled,
+        diplomacyRandomnessScale: cfg.diplomacyRandomnessScale,
+        negotiatedAllianceExits: cfg.negotiatedAllianceExits,
+        gameplayMode: cfg.gameplayMode,
+        advancedAIActivationThreshold: savedF.config
+          ? loadSavedSettings().config.advancedAIActivationThreshold
+          : BLITZ_SIM_CONFIG.defaultAdvancedAIThreshold,
+        expansionDesign: cfg.expansionDesign,
+        expansionControls: { ...cfg.expansionControls },
+        economyTuning: { ...cfg.economyTuning },
+        autoExpand: cfg.autoExpand,
+        sendPercent: cfg.sendPercent,
+        universeMode: 'fantasy',
+        fantasyConfig: cfg,
+      };
+      const s = new BlitzSimulation(blitzCfg, scheduleUiRefresh, mapData);
+      if (s.fantasy) {
+        s.fantasy.activeLayers = { ...savedF.activeLayers };
+      }
+      setSim(s);
+      setSpeed(savedF.gameSpeed);
+      soundEngine.muted = savedF.soundMuted;
+      setMuted(savedF.soundMuted);
+      setPaused(false);
+      setContextNationId(null);
+      setFantasyPanel(null);
+      setDragonStrikeActiveId(null);
+      recordedVictoryRef.current = null;
+      setTimeout(() => {
+        const p = s.getPlayer();
+        mapRef.current?.focusPoint(p.x, p.y, cfg.mapId === 'westeros' ? 2.4 : 2.6);
+      }, 80);
+    } catch (err) {
+      console.error('Failed to load fantasy map:', err);
+    } finally {
+      setFantasyLoading(false);
+    }
+  }, [fantasyConfig, scheduleUiRefresh]);
+
+  const loadFantasySaveEntry = useCallback(async (entry: FantasySaveEntry) => {
+    setFantasyLoading(true);
+    try {
+      const cfg = entry.snapshot.config;
+      const mapData = await loadFantasyMapData(cfg.mapId, cfg.worldSize, cfg.seed);
+      const s = new BlitzSimulation(entry.snapshot.blitzConfig, scheduleUiRefresh, mapData);
+      const loaded = s.loadFantasySnapshot(entry.snapshot);
+      if (!loaded) {
+        s.showBanner(
+          'Save Incompatible',
+          `This save (${entry.snapshot.gridWidth}×${entry.snapshot.gridHeight}) does not match the current map grid (${mapData.width}×${mapData.height}).`,
+          'purple',
+          5.0
+        );
+      }
+      setUniverseMode('fantasy');
+      setFantasyConfig(cfg);
+      setSim(s);
+      setPaused(false);
+      setFantasyPanel(null);
+      setDragonStrikeActiveId(null);
+      setTimeout(() => {
+        const p = s.getPlayer();
+        mapRef.current?.focusPoint(p.x, p.y, cfg.mapId === 'westeros' ? 2.4 : 2.6);
+      }, 80);
+    } catch (err) {
+      console.error('Failed to load fantasy save:', err);
+    } finally {
+      setFantasyLoading(false);
+    }
+  }, [scheduleUiRefresh]);
+
+  // Record Fantasy progress on GAME_OVER so Campaign III unlocks naturally at >= 70%
+  useEffect(() => {
+    if (!sim?.fantasy || sim.stage !== 'GAME_OVER' || recordedVictoryRef.current === sim) return;
+    recordedVictoryRef.current = sim;
+    const p = sim.getPlayer();
+    const pct = sim.getAreaPct(p.id);
+    const won = sim.winnerId === p.id;
+    const nextUnlocks = recordFantasyProgress(
+      sim.fantasy.config.mapId,
+      pct,
+      won && sim.fantasy.config.campaignId ? sim.fantasy.config.campaignId : undefined
+    );
+    setFantasyUnlocks(nextUnlocks);
+  }, [sim, sim?.stage]);
+
+  // Fixed-timestep simulation loop with configurable Hz refresh rate & anti-spiral step cap
   useEffect(() => {
     if (!sim) return;
     let rafId = 0;
     let last = performance.now();
     let accumulator = 0;
+    const fixedDt = 1 / tickRateHz;
+    const maxSubSteps = Math.max(
+      BLITZ_SIM_CONFIG.maxSubSteps,
+      Math.min(8, Math.ceil((tickRateHz / 30) * Math.max(1, speed * 0.5)))
+    );
     const loop = (now: number) => {
-      const rawDt = Math.min(BLITZ_SIM_CONFIG.maxFrameDt, (now - last) / 1000);
+      const rawDt = Math.min(BLITZ_SIM_CONFIG.maxFrameDt, Math.max(0, (now - last) / 1000));
       last = now;
       if (!paused) {
         accumulator += rawDt * speed;
         let steps = 0;
-        while (accumulator >= BLITZ_SIM_CONFIG.fixedDt && steps < BLITZ_SIM_CONFIG.maxSubSteps) {
-          sim.step(BLITZ_SIM_CONFIG.fixedDt);
-          accumulator -= BLITZ_SIM_CONFIG.fixedDt;
+        while (accumulator >= fixedDt && steps < maxSubSteps) {
+          sim.step(fixedDt);
+          accumulator -= fixedDt;
           steps++;
         }
-        if (steps >= BLITZ_SIM_CONFIG.maxSubSteps) {
+        if (steps >= maxSubSteps) {
           accumulator = 0;
         }
       }
@@ -165,7 +337,40 @@ export default function App() {
     };
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
-  }, [paused, sim, speed]);
+  }, [paused, sim, speed, tickRateHz]);
+
+  const handleSelectNationCanvas = useCallback(
+    (nid: number) => {
+      if (sim?.fantasy) {
+        setFantasyHouseId(nid);
+        setFantasyPanel('house');
+      } else {
+        setContextNationId(nid);
+      }
+    },
+    [sim]
+  );
+
+  const handleRightClickNationCanvas = useCallback((nid: number) => {
+    setContextNationId(nid);
+  }, []);
+
+  const handleDragonStrikeTargetCanvas = useCallback(
+    (dragonId: string, tx: number, ty: number, targetNid?: number) => {
+      sim?.fantasy?.launchDragonStrike(dragonId, tx, ty, targetNid);
+      setDragonStrikeActiveId(null);
+      forceRefresh();
+    },
+    [forceRefresh, sim]
+  );
+
+  const handleMinimapNavigate = useCallback(
+    (nx: number, ny: number) => {
+      if (!sim) return;
+      mapRef.current?.focusPoint(nx * sim.map.width, ny * sim.map.height);
+    },
+    [sim]
+  );
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -190,6 +395,7 @@ export default function App() {
         setShowDiplomacy(false);
         setShowNotifications(false);
         setShowExpansionControls(false);
+        setShowPerfSettings(false);
         setShowAIDebug(false);
         setShowHelp(false);
         forceRefresh();
@@ -200,9 +406,26 @@ export default function App() {
   }, [forceRefresh, sim]);
 
   if (!sim) {
+    if (universeMode === 'fantasy') {
+      return (
+        <FantasySetup
+          config={fantasyConfig}
+          unlocks={fantasyUnlocks}
+          loading={fantasyLoading}
+          onChangeConfig={updateFantasyConfig}
+          onSwitchToClassic={() => setUniverseMode('classic')}
+          onStart={launchFantasyGame}
+          onLoadSave={loadFantasySaveEntry}
+        />
+      );
+    }
     return (
       <>
-        <BlitzSetup onLaunch={launchGame} onShowHelp={() => setShowHelp(true)} />
+        <BlitzSetup
+          onLaunch={launchGame}
+          onShowHelp={() => setShowHelp(true)}
+          onSwitchToFantasy={() => setUniverseMode('fantasy')}
+        />
         {showHelp && <HowToPlayModal onClose={() => setShowHelp(false)} />}
       </>
     );
@@ -221,8 +444,10 @@ export default function App() {
   const topFour = sorted.slice(0, 4);
   const showPlayerRow = playerRank > 4;
 
+  const isFantasy = !!sim.fantasy;
+  const activeActions = isFantasy ? FANTASY_ERA_ACTIONS : eraCfg.actions;
   const activeSlotDef = sim.activeBuildSlot
-    ? eraCfg.actions.find((a) => a.id === sim.activeBuildSlot)
+    ? activeActions.find((a) => a.id === sim.activeBuildSlot)
     : null;
 
   const ctxNation =
@@ -230,6 +455,7 @@ export default function App() {
       ? sim.nations[contextNationId]
       : null;
   const incomingAttacks = sim.getIncomingPlayerAttacks();
+  const attackWarnings = sim.getPendingPlayerAttackWarnings();
   const pendingProposals = sim.diplomacy.getPendingPlayerProposals(player.id);
   const onScreenProposals = sim.getOnScreenProposals();
   const totalNotifUnread = pendingProposals.length + sim.unreadWorldDiploCount;
@@ -249,9 +475,11 @@ export default function App() {
         ref={mapRef}
         sim={sim}
         onViewportChange={setViewport}
-        onSelectNation={(nid) => setContextNationId(nid)}
-        onRightClickNation={(nid) => setContextNationId(nid)}
+        onSelectNation={handleSelectNationCanvas}
+        onRightClickNation={handleRightClickNationCanvas}
         onActionTaken={forceRefresh}
+        dragonStrikeActiveId={dragonStrikeActiveId}
+        onDragonStrikeTarget={handleDragonStrikeTargetCanvas}
       />
 
       {/* TOP-LEFT: Leaderboard + Minimap + Missions */}
@@ -299,7 +527,7 @@ export default function App() {
           <BlitzMinimap
             sim={sim}
             viewport={viewport}
-            onNavigate={(nx, ny) => mapRef.current?.focusPoint(nx * sim.map.width, ny * sim.map.height)}
+            onNavigate={handleMinimapNavigate}
           />
         </div>
 
@@ -354,6 +582,18 @@ export default function App() {
       <div className="absolute top-2.5 right-2.5 flex flex-col items-end gap-1.5 z-20">
         <div className="flex items-center gap-1">
           <button
+            onClick={() => setShowPerfSettings((v) => !v)}
+            className={`h-9 px-2 rounded border text-[11px] font-mono-num font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+              showPerfSettings
+                ? 'bg-[#F3C63F] border-[#FFF3C4] text-[#101824]'
+                : 'bg-[#0E192B]/92 border-slate-700 hover:border-[#F3C63F] text-white'
+            }`}
+            title="Simulation Refresh Rate (Hz) & Performance"
+          >
+            <Gauge className="w-3.5 h-3.5" />
+            <span>{tickRateHz}Hz</span>
+          </button>
+          <button
             onClick={() =>
               setSpeed((s) => {
                 const next = SPEEDS[(SPEEDS.indexOf(s) + 1) % SPEEDS.length];
@@ -388,6 +628,144 @@ export default function App() {
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {showPerfSettings && (
+          <div className="pointer-events-auto w-[min(280px,82vw)] bg-[#0B172A]/96 border border-[#F3C63F]/75 rounded-md p-3 shadow-2xl text-left">
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-1.5">
+                <Gauge className="w-3.5 h-3.5 text-[#F3C63F]" />
+                <span className="text-xs font-bold text-white">Simulation Refresh Rate</span>
+              </div>
+              <button
+                onClick={() => setShowPerfSettings(false)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+                title="Close refresh rate settings"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-[10.5px] text-slate-300 leading-snug mb-2">
+              Controls how often battle waves &amp; AI step per second while keeping expansion speed unchanged. Lower Hz reduces lag on Huge maps.
+            </p>
+            <div className="grid grid-cols-5 gap-1">
+              {REFRESH_RATE_OPTIONS.map((hz) => {
+                const active = tickRateHz === hz;
+                return (
+                  <button
+                    key={hz}
+                    type="button"
+                    onClick={() => {
+                      setTickRateHz(hz);
+                      saveSettings({ tickRateHz: hz });
+                    }}
+                    className={`py-1.5 rounded border text-[11px] font-mono-num font-bold cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-[#F3C63F] border-[#FFF3C4] text-[#101824]'
+                        : 'bg-[#14233B] border-slate-700 hover:border-[#F3C63F] text-slate-100'
+                    }`}
+                  >
+                    {hz}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400">
+              <span>Current: <strong className="text-[#F3C63F] font-mono-num">{tickRateHz} Hz</strong></span>
+              <span>
+                {tickRateHz <= 30
+                  ? 'Low CPU / Huge Maps'
+                  : tickRateHz === 45
+                  ? 'Balanced Smooth'
+                  : tickRateHz === 60
+                  ? 'Standard (Default)'
+                  : 'High-Refresh Display'}
+              </span>
+            </div>
+
+            <div className="mt-3 pt-2.5 border-t border-slate-700/70">
+              <div className="flex items-center justify-between text-[11px] font-bold text-white mb-1">
+                <span>Advanced AI Threshold</span>
+                <span className="font-mono-num text-[#F3C63F]">&le; {sim.advancedAIActivationThreshold} powers</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="range"
+                  min={BLITZ_SIM_CONFIG.minAdvancedAIThreshold}
+                  max={BLITZ_SIM_CONFIG.maxAdvancedAIThreshold}
+                  step={1}
+                  value={sim.advancedAIActivationThreshold}
+                  onChange={(e) => {
+                    const v = sanitizeAdvancedAIThreshold(Number(e.target.value));
+                    sim.setAdvancedAIActivationThreshold(v);
+                    saveConfigPatch({ advancedAIActivationThreshold: v });
+                    forceRefresh();
+                  }}
+                  className="atlas-slider flex-1"
+                />
+                <div className="flex items-center gap-1 shrink-0">
+                  {[7, 10, 15].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        sim.setAdvancedAIActivationThreshold(preset);
+                        saveConfigPatch({ advancedAIActivationThreshold: preset });
+                        forceRefresh();
+                      }}
+                      className={`px-1.5 py-0.5 rounded border text-[10px] font-mono-num font-bold cursor-pointer ${
+                        sim.advancedAIActivationThreshold === preset
+                          ? 'bg-[#F3C63F] border-[#FFF3C4] text-[#101824]'
+                          : 'bg-[#14233B] border-slate-700 text-slate-300 hover:border-[#F3C63F]'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400 font-mono-num">
+                <span>Major Powers: <strong className="text-slate-200">{sim.getSurvivingMajorPowerCount()}</strong></span>
+                <span>Tier 2 Active: <strong className="text-emerald-300">{sim.getActiveTier2Count()}</strong></span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Fantasy Realm Command Strip */}
+        {isFantasy && sim.fantasy && (
+          <div className="flex flex-wrap justify-end gap-1 max-w-[260px]">
+            {[
+              { id: 'treasury' as const, label: 'Crown', icon: Crown, color: 'text-amber-300' },
+              { id: 'prestige' as const, label: 'Houses', icon: Shield, color: 'text-[#E6C068]' },
+              { id: 'dragons' as const, label: 'Dragons', icon: Flame, color: 'text-orange-400' },
+              { id: 'sieges' as const, label: 'Sieges', icon: Castle, color: 'text-rose-300' },
+              { id: 'trade' as const, label: 'Trade', icon: Anchor, color: 'text-purple-300' },
+              { id: 'supply' as const, label: 'Supply', icon: Coins, color: 'text-emerald-300' },
+              { id: 'winter' as const, label: 'Winter', icon: Snowflake, color: 'text-sky-300' },
+              { id: 'chronicle' as const, label: 'Lore', icon: ScrollText, color: 'text-[#E6C068]' },
+              { id: 'layers' as const, label: 'Layers', icon: Layers, color: 'text-[#F5E4B8]' },
+              { id: 'saves' as const, label: 'Save', icon: Save, color: 'text-amber-200' },
+            ].map((btn) => {
+              const Icon = btn.icon;
+              return (
+                <button
+                  key={btn.id}
+                  type="button"
+                  onClick={() => setFantasyPanel(fantasyPanel === btn.id ? null : btn.id)}
+                  title={btn.label}
+                  className={`px-2 py-1 rounded border text-[10px] font-semibold flex items-center gap-1 cursor-pointer ${
+                    fantasyPanel === btn.id
+                      ? 'bg-[#8C6322] border-[#F5E4B8] text-white'
+                      : 'bg-[#17130E]/92 border-[#8C6D3F]/55 hover:border-[#E6C068] text-[#F1E8D2]'
+                  }`}
+                >
+                  <Icon className={`w-3 h-3 ${btn.color}`} />
+                  <span className="hidden sm:inline">{btn.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <div className="flex items-center gap-1">
           <button
@@ -533,6 +911,47 @@ export default function App() {
                 <X className="w-4 h-4" />
               </button>
             </div>
+            {sim.fantasy && (
+              <div className="mb-3 pb-2.5 border-b border-[#C9A255]/35 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-semibold text-[#F5E4B8]">Fantasy Expansion Pacing</span>
+                  <span className="font-mono text-[#E6C068]">
+                    {(sim.fantasy.config.fantasyExpansionPace ?? 0.45).toFixed(2)}× ·{' '}
+                    {(sim.fantasy.config.fantasyExpansionPace ?? 0.45) <= 0.35
+                      ? 'Grand Epic'
+                      : (sim.fantasy.config.fantasyExpansionPace ?? 0.45) <= 0.65
+                      ? 'Monumental'
+                      : (sim.fantasy.config.fantasyExpansionPace ?? 0.45) <= 1.1
+                      ? 'Balanced'
+                      : 'Fast Blitz'}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.15}
+                  max={2.0}
+                  step={0.05}
+                  value={sim.fantasy.config.fantasyExpansionPace ?? 0.45}
+                  onChange={(e) => {
+                    const pace = Number(e.target.value);
+                    if (sim.fantasy) {
+                      sim.fantasy.config.fantasyExpansionPace = pace;
+                    }
+                    if (sim.config.fantasyConfig) {
+                      sim.config.fantasyConfig.fantasyExpansionPace = pace;
+                    }
+                    updateFantasyConfig({ fantasyExpansionPace: pace });
+                    forceRefresh();
+                  }}
+                  className="w-full accent-[#E6C068]"
+                />
+                <div className="flex justify-between text-[9px] text-slate-400">
+                  <span>0.15× Grand Epic</span>
+                  <span>0.45× Default</span>
+                  <span>2.0× Blitz</span>
+                </div>
+              </div>
+            )}
             <ExpansionControlsPanel
               compact
               design={sim.expansionDesign}
@@ -626,13 +1045,17 @@ export default function App() {
           const isTroopReq = p.kind === 'troop_request';
           const isDemand = p.kind === 'troop_demand';
           const isCoalition = p.kind === 'coalition_invite';
-          const pctLeft = Math.max(0, Math.min(100, ((p.toastRemaining ?? 0) / 5.0) * 100));
+          const isRenewal = p.kind === 'alliance_renewal';
+          const maxToast = isRenewal ? 8.0 : 5.0;
+          const pctLeft = Math.max(0, Math.min(100, ((p.toastRemaining ?? 0) / maxToast) * 100));
           const cardTone = isDemand
             ? 'bg-[#2E1019]/96 border-rose-400/85'
             : isTroopReq
             ? 'bg-[#2B200B]/96 border-amber-400/85'
             : isCoalition
             ? 'bg-[#211438]/96 border-purple-400/85'
+            : isRenewal
+            ? 'bg-[#0F2A22]/96 border-emerald-400/85'
             : 'bg-[#0E2038]/96 border-sky-400/80';
           const barTone = isDemand
             ? 'bg-rose-400'
@@ -640,6 +1063,8 @@ export default function App() {
             ? 'bg-amber-400'
             : isCoalition
             ? 'bg-purple-400'
+            : isRenewal
+            ? 'bg-emerald-400'
             : 'bg-sky-400';
           return (
             <div key={`prop-${p.id}`} className={`pointer-events-auto w-full rounded shadow-2xl border overflow-hidden text-left ${cardTone}`}>
@@ -664,7 +1089,7 @@ export default function App() {
                   </button>
                 </div>
                 <div className="flex items-center justify-between gap-1 text-[9.5px] font-bold uppercase tracking-wide text-slate-200">
-                  <span>{isDemand ? 'Troop Demand' : isTroopReq ? 'Troop Request (SOS)' : isCoalition ? 'Coalition Invite' : p.kind.replace(/_/g, ' ')}</span>
+                  <span>{isDemand ? 'Troop Demand' : isTroopReq ? 'Troop Request (SOS)' : isCoalition ? 'Coalition Invite' : isRenewal ? 'Alliance Renewal' : p.kind.replace(/_/g, ' ')}</span>
                   {p.troopAmount ? (
                     <span className="font-mono-num text-[#F3C63F]">{formatShortNum(p.troopAmount)}</span>
                   ) : null}
@@ -678,7 +1103,7 @@ export default function App() {
                     }}
                     className="flex-1 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold cursor-pointer"
                   >
-                    {isTroopReq || isDemand ? 'Send Troops' : isCoalition ? 'Join' : 'Accept'}
+                    {isTroopReq || isDemand ? 'Send Troops' : isCoalition ? 'Join' : isRenewal ? 'Renew' : 'Accept'}
                   </button>
                   <button
                     onClick={() => {
@@ -834,8 +1259,25 @@ export default function App() {
         ))}
       </div>
 
-      {/* UNDER-ATTACK ALERT LINE + SELECTED NATION CARD (above bottom bar) */}
+      {/* 10s ADVANCE ATTACK WARNING + UNDER-ATTACK ALERT LINE + SELECTED NATION CARD (above bottom bar) */}
       <div className="absolute bottom-[148px] sm:bottom-[152px] left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 z-30 w-[min(96vw,520px)] pointer-events-none">
+        {attackWarnings.length > 0 && (
+          <button
+            onClick={() => mapRef.current?.focusPoint(attackWarnings[0].x, attackWarnings[0].y, 2.5)}
+            className="pointer-events-auto w-full px-3 py-1.5 rounded bg-amber-900/95 hover:bg-amber-800 border border-[#F3C63F]/90 text-amber-50 text-[11px] font-bold flex items-center justify-between gap-2 shadow-xl cursor-pointer animate-pulse"
+          >
+            <span className="flex items-center gap-1.5 truncate">
+              <Swords className="w-3.5 h-3.5 text-[#F3C63F] shrink-0" />
+              <span className="truncate">
+                Incoming attack warning:{' '}
+                {attackWarnings
+                  .map((w) => `${w.attackerName} (${w.kind}, ${w.remainingSec}s)`)
+                  .join(' · ')}
+              </span>
+            </span>
+            <span className="text-[10px] font-mono-num text-[#F3C63F] shrink-0">Jump</span>
+          </button>
+        )}
         {incomingAttacks.length > 0 && (
           <button
             onClick={() => mapRef.current?.focusPoint(incomingAttacks[0].x, incomingAttacks[0].y, 2.5)}
@@ -915,6 +1357,33 @@ export default function App() {
                     Send 15%
                   </button>
                 )}
+                {isAlly && (() => {
+                  const allyRem = sim.getAllianceRemainingWith(ctxNation.id);
+                  if (allyRem === null) return null;
+                  const canRenew = sim.canRenewAllianceWith(ctxNation.id);
+                  const ceil = Math.max(0, Math.ceil(allyRem));
+                  const timeText = ceil >= 60 ? `${Math.floor(ceil / 60)}:${String(ceil % 60).padStart(2, '0')}` : `${ceil}s`;
+                  return (
+                    <button
+                      disabled={!canRenew}
+                      onClick={() => {
+                        if (sim.renewAllianceWith(ctxNation.id)) forceRefresh();
+                      }}
+                      title={
+                        canRenew
+                          ? `Renew alliance for another full term (${timeText} remaining)`
+                          : `Alliance expires in ${timeText} — renewable in final 50s`
+                      }
+                      className={`px-2.5 py-1 rounded border text-[11px] font-bold font-mono-num whitespace-nowrap ${
+                        canRenew
+                          ? 'bg-emerald-600 hover:bg-emerald-500 border-emerald-300/75 text-white cursor-pointer'
+                          : 'bg-[#0E2034] border-slate-700 text-slate-300 cursor-not-allowed'
+                      }`}
+                    >
+                      {canRenew ? `Renew (${timeText})` : `Ally ${timeText}`}
+                    </button>
+                  );
+                })()}
                 {(() => {
                   const hasPeace = sim.hasPeaceTreatyWith(ctxNation.id);
                   const peaceRem = sim.getPeaceRemainingWith(ctxNation.id);
@@ -1104,8 +1573,10 @@ export default function App() {
           })}
           {(() => {
             const emerCd = sim.emergencyTroopsCooldownRemaining;
+            const emerCost = sim.getEmergencyTroopsCost();
+            const emerPct = Math.round(sim.economyTuning.emergencyTroopsPct);
             const emerDisabled =
-              player.gold < BLITZ_SIM_CONFIG.emergencyTroopsCost ||
+              player.gold < emerCost ||
               emerCd > 0 ||
               sim.stage !== 'PLAYING' ||
               !player.alive;
@@ -1113,11 +1584,12 @@ export default function App() {
               <button
                 onClick={() => sim.buyEmergencyTroops()}
                 disabled={emerDisabled}
-                className="px-2.5 py-1 rounded bg-[#1B3354] hover:bg-[#274875] disabled:opacity-40 disabled:cursor-not-allowed border border-slate-600 text-[10px] font-bold text-center leading-tight cursor-pointer shrink-0 min-w-[68px]"
+                title={`Supplies +${emerPct}% troop cap. Next cooldown: ${sim.getEmergencyTroopsCooldownDuration()}s (used ${sim.emergencyTroopsUses}×)`}
+                className="px-2.5 py-1 rounded bg-[#1B3354] hover:bg-[#274875] disabled:opacity-40 disabled:cursor-not-allowed border border-slate-600 text-[10px] font-bold text-center leading-tight cursor-pointer shrink-0 min-w-[74px]"
               >
-                <div>+20% Troops</div>
+                <div>+{emerPct}% Troops</div>
                 <div className="text-[#F3C63F] font-mono-num">
-                  {emerCd > 0 ? `${Math.ceil(emerCd)}s` : formatShortNum(BLITZ_SIM_CONFIG.emergencyTroopsCost)}
+                  {emerCd > 0 ? `${Math.ceil(emerCd)}s` : formatShortNum(emerCost)}
                 </div>
               </button>
             );
@@ -1133,13 +1605,23 @@ export default function App() {
           }`}
         >
           {(sim.gameplayMode === 'classic'
-            ? eraCfg.actions.filter((a) => a.id !== 'barracks')
-            : eraCfg.actions
+            ? activeActions.filter((a) => a.id !== 'barracks')
+            : activeActions
           ).map((act) => {
             const cost = sim.getActionCost(act.id, player);
             const count = player.buildingCounts[act.id] || 0;
             const affordable = player.gold >= cost;
             const selected = sim.activeBuildSlot === act.id;
+            const dynamicBonusNote =
+              act.id === 'city'
+                ? ` (+${formatShortNum(sim.economyTuning.cityTroopCapBonus)} Cap/lv)`
+                : act.id === 'factory'
+                ? ` (+${formatShortNum(sim.economyTuning.factoryGoldBonus)} Gold/s)`
+                : act.id === 'port'
+                ? ` (+${formatShortNum(sim.economyTuning.portGoldBonus)} Gold/s)`
+                : act.id === 'barracks'
+                ? ` (+${sim.economyTuning.barracksTroopRateBonus} Growth/s)`
+                : '';
             return (
               <button
                 key={act.id}
@@ -1147,7 +1629,7 @@ export default function App() {
                   sim.activeBuildSlot = selected ? null : act.id;
                   forceRefresh();
                 }}
-                title={`${act.name}: ${act.description}`}
+                title={`${act.name}: ${act.description}${dynamicBonusNote}`}
                 className={`relative py-1.5 px-1 rounded border flex flex-col items-center justify-between gap-0.5 transition-colors cursor-pointer ${
                   selected
                     ? 'bg-[#2B5D9E] border-[#F3C63F] text-white'
@@ -1234,6 +1716,38 @@ export default function App() {
           }}
           onRestart={() => setSim(null)}
         />
+      )}
+      {isFantasy && (
+        <FantasyHUDPanels
+          sim={sim}
+          openPanel={fantasyPanel}
+          selectedHouseId={fantasyHouseId}
+          dragonStrikeActiveId={dragonStrikeActiveId}
+          onClose={() => setFantasyPanel(null)}
+          onSelectDragonStrike={(id) => {
+            setDragonStrikeActiveId(id);
+            forceRefresh();
+          }}
+          onFocusPoint={(x, y, z) => mapRef.current?.focusPoint(x, y, z)}
+          onLoadSave={loadFantasySaveEntry}
+          onLayersChange={(layers: Record<FantasyMapLayerId, boolean>) => {
+            saveFantasySettings({ activeLayers: layers });
+          }}
+          onNotify={forceRefresh}
+        />
+      )}
+      {dragonStrikeActiveId && (
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-40 px-4 py-1.5 rounded-full bg-orange-950/90 border border-orange-400/70 text-orange-100 text-xs font-semibold flex items-center gap-2 shadow-lg">
+          <Flame className="w-4 h-4 text-orange-400 animate-pulse" />
+          Click any target on the map for Dragon Strike
+          <button
+            type="button"
+            onClick={() => setDragonStrikeActiveId(null)}
+            className="ml-1 text-orange-300 hover:text-white cursor-pointer"
+          >
+            Cancel
+          </button>
+        </div>
       )}
     </div>
   );

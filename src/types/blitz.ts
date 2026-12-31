@@ -32,6 +32,29 @@ export interface ExpansionControlsConfig {
   multiDirectionBias: number;
   narrowSpaceCompression: number;
   combatPressureResponse: number;
+  /** Multiplier on how long enemy combat expansion takes (higher = more time to respond). */
+  combatExpansionTime: number;
+}
+
+export interface EconomyTuningConfig {
+  // Growth & Landmass
+  troopRateMult: number;          // 0.25..4.0 (default 1.0)
+  goldRateMult: number;           // 0.25..4.0 (default 1.0)
+  landTroopCapMult: number;       // 0.2..4.0 (default 1.0) — scales troop cap & growth from acquired landmass
+  landGoldRateMult: number;       // 0.2..4.0 (default 1.0) — scales gold/s from acquired landmass
+  baseTroopCap: number;           // 4_000..60_000 (default 12_000)
+  baseGoldRate: number;           // 200..5_000 (default 900)
+  // Buildings & Holdings
+  cityTroopCapBonus: number;      // 4_000..80_000 (default 18_000) — Castle / Holdfast / City
+  factoryGoldBonus: number;       // 500..12_000 (default 2_600) — Market / Smithy / Factory
+  portGoldBonus: number;          // 300..8_000 (default 1_500) — Harbor / Port
+  barracksTroopRateBonus: number; // 20..400 (default 85) — Training Yard / Barracks
+  // Emergency Reinforcement (+X% Troops)
+  emergencyBaseCooldownSec: number; // 5..120 (default 20)
+  emergencyCooldownStepSec: number; // 0..60 (default 0) — added per use
+  emergencyCostIncreasePct: number; // 0..100 (default 0) — % cost increase per use
+  emergencyTroopsPct: number;       // 5..60 (default 20) — % of troopCap supplied
+  emergencyBaseCost: number;        // 20_000..400_000 (default 80_000)
 }
 
 export type BuildingSlotId =
@@ -87,11 +110,19 @@ export interface BlitzConfig {
   diplomacyRandomnessEnabled?: boolean;
   diplomacyRandomnessScale?: number;
   negotiatedAllianceExits?: boolean;
+  /** Duration (seconds) of alliances in Classic Mode; renewable in the final 50s. */
+  allianceDurationSec?: number;
   gameplayMode?: GameplayMode;
   expansionDesign?: ExpansionDesignId;
   expansionControls?: ExpansionControlsConfig;
+  economyTuning?: EconomyTuningConfig;
   autoExpand?: boolean;
   sendPercent?: number;
+  tickRateHz?: 20 | 30 | 45 | 60 | 120;
+  /** Surviving major-power count (7..15) at or below which eligible major powers promote to Tier 2 Advanced AI. */
+  advancedAIActivationThreshold?: number;
+  universeMode?: 'classic' | 'fantasy';
+  fantasyConfig?: import('./fantasy').FantasyConfig;
 }
 
 export interface FlagSpec {

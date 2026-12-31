@@ -356,18 +356,36 @@ function testReproducibilityAndClassicIsolation(): void {
   const cls = makeSim({ seed: 303, gameplayMode: 'classic' });
 
   const dt = 1 / 60;
-  for (let i = 0; i < 60 * 15; i++) {
+  for (let i = 0; i < 60 * 8; i++) {
     adv1.step(dt);
     adv2.step(dt);
     cls.step(dt);
   }
 
+  // Consolidate both Advanced sims identically to 10 major powers so Tier 2 activates
+  for (const sim of [adv1, adv2]) {
+    sim.isSpectating = true;
+    sim.protectionRemaining = 0;
+    const alive = sim.nations.filter((n) => n.alive && !n.isPlayer).sort((a, b) => b.pixels - a.pixels);
+    const internal = sim as unknown as { eliminateNation: (id: number, killerId: number) => void };
+    for (let i = 10; i < alive.length; i++) {
+      internal.eliminateNation(alive[i].id, alive[i % 10].id);
+    }
+  }
+  for (let i = 0; i < 60 * 7; i++) {
+    adv1.step(dt);
+    adv2.step(dt);
+  }
+
   const samePixels = adv1.nations.every((n, i) => n.pixels === adv2.nations[i].pixels);
   const sameTroops = adv1.nations.every((n, i) => Math.abs(n.troops - adv2.nations[i].troops) < 1e-6);
-  assert(samePixels && sameTroops, 'Identical seeds produce bit-for-bit reproducible Advanced Blitz outcomes');
+  assert(samePixels && sameTroops, 'Identical seeds produce bit-for-bit reproducible Advanced Blitz outcomes across Tier 1 & Tier 2');
   assert(cls.getAdvancedAIMetrics() === null && cls.getAdvancedNationState(1) === null, 'Classic mode has zero Advanced Strategic AI state');
   const m = adv1.getAdvancedAIMetrics();
-  assert(m !== null && m.strategicEvals > 0, `Advanced mode executes unified strategic evaluations (evals=${m?.strategicEvals}, objChanges=${m?.objectiveChanges})`);
+  assert(
+    adv1.getActiveTier2Count() > 0 && m !== null && m.strategicEvals > 0,
+    `Advanced mode executes unified strategic evaluations for late-game Tier 2 powers (tier2=${adv1.getActiveTier2Count()}, evals=${m?.strategicEvals}, objChanges=${m?.objectiveChanges})`
+  );
 }
 
 function main(): void {

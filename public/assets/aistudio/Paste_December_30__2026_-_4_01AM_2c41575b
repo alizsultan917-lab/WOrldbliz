@@ -1,0 +1,2515 @@
+# MASTER IMPLEMENTATION PROMPT — WORLD CONQUEST BLITZ: A SONG OF ICE AND FIRE FANTASY MODE
+
+## ROLE
+
+You are a senior game-engine architect, TypeScript/React developer, real-time strategy game designer, AI systems engineer, procedural map specialist and UI/UX designer.
+
+You are working on my EXISTING game project, World Conquest Blitz.
+
+Your task is to expand the existing game by introducing a complete, deeply developed fantasy game universe inspired by A Song of Ice and Fire / Game of Thrones.
+
+This is NOT a request to create a separate game from scratch.
+
+This is NOT a request to replace the existing map with a fantasy image.
+
+This is NOT a request to simply rename countries, soldiers and buildings.
+
+I want a substantial new game mode with entirely different geography, civilizations, kingdoms, houses, armies, weapons, ships, strategic locations, politics, diplomacy, AI behaviour, campaigns and fantasy progression.
+
+The most important requirement is:
+
+**PRESERVE THE EXISTING CLASSIC BLITZ GAMEPLAY ENGINE AND ITS GAMEPLAY FEEL. EVERYTHING FANTASY-RELATED MUST BE BUILT AROUND THAT EXISTING CORE MECHANIC.**
+
+Read the source code before making changes. Understand how the game works. Develop the expansion incrementally, without destroying existing functionality.
+
+---
+
+# PART 1 — UNDERSTAND AND PROTECT THE EXISTING GAME
+
+## 1.1 Existing project architecture
+
+The project uses React, TypeScript, Vite and a canvas-based real-time simulation.
+
+Important existing files include:
+
+- `src/App.tsx`
+- `src/engine/blitzSim.ts`
+- `src/engine/blitzMap.ts`
+- `src/components/BlitzCanvas.tsx`
+- `src/components/BlitzSetup.tsx`
+- `src/components/ExpansionControlsPanel.tsx`
+- `src/components/BlitzMinimap.tsx`
+- `src/components/ProvincePanel.tsx`
+- `src/config/blitzConfig.ts`
+- `src/data/blitzCountries.ts`
+- `src/data/blitzEras.ts`
+- `src/types/blitz.ts`
+- `src/engine/diplomacy/`
+- `src/engine/ai/`
+- `src/engine/seaRoutes.ts`
+- `src/engine/storage.ts`
+- `src/utils/settingsStorage.ts`
+
+The existing live application instantiates `BlitzSimulation` from `src/engine/blitzSim.ts`.
+
+There is also another engine implementation, `src/engine/simulation.ts`, with a separate game-state model. Do not accidentally build the Fantasy Mode into this older engine rather than the engine currently used by `App.tsx`.
+
+Inspect the complete project, all imports, runtime flows, configuration interfaces and existing tests before choosing an implementation approach.
+
+## 1.2 Classic Blitz functionality that MUST remain intact
+
+The existing gameplay includes:
+
+1. Real-time territorial expansion.
+2. Pixel-based ownership and dynamic national borders.
+3. Expansion waves.
+4. Troop reserves, troop growth and troop caps.
+5. Gold income and spending.
+6. Territorial conquest and combat losses.
+7. Defensive terrain modifiers.
+8. Buildings and infrastructure.
+9. Naval transportation, trade and warfare.
+10. Sea-route navigation.
+11. AI nations that expand and fight independently.
+12. Diplomacy, alliances, treaties and negotiations.
+13. Strategic AI and military decision-making.
+14. World events.
+15. Advantages and progression.
+16. Victory conditions.
+17. Map zooming, panning, selection and interaction.
+18. Pause, speed controls and game notifications.
+
+The current simulation uses:
+
+- `ownerGrid` to determine land ownership.
+- `BlitzMapData` to describe the playable map.
+- `ExpansionWave` for territorial attacks.
+- `Nation` for national simulation state.
+- `BoatUnit` for ships and naval movement.
+- `SeaRouter` for maritime pathfinding.
+- `BlitzSimulation.step()` for the simulation lifecycle.
+- `BlitzCanvas` for map rendering.
+
+Preserve these concepts.
+
+### Absolute restriction
+
+DO NOT rewrite the complete `BlitzSimulation` engine merely to accommodate Fantasy Mode.
+
+Extend the existing implementation carefully.
+
+Use separate fantasy data, configuration and optional simulation systems wherever possible.
+
+Classic and Advanced Blitz must continue to function exactly as before.
+
+Avoid modifying their gameplay calculations, AI balance, economy, weapons or map-generation rules unless a change is absolutely necessary and demonstrably backward-compatible.
+
+---
+
+# PART 2 — GAME MODES AND MAIN MENU
+
+Create a clear new mode selection experience.
+
+The original modes must remain:
+
+- Classic Blitz
+- Advanced Blitz
+
+Introduce:
+
+- Fantasy Mode — A Song of Ice and Fire
+
+Fantasy Mode must be a separate universe from the real-world game.
+
+Do not overload `gameplayMode: 'classic' | 'advanced'`.
+
+Introduce a separate universe or content-pack identifier, for example:
+
+`universeMode: 'classic' | 'fantasy'`
+
+Maintain the existing gameplay AI selection separately.
+
+## 2.1 Fantasy Mode structure
+
+Fantasy Mode should contain two main experiences:
+
+**A. Free Play**
+
+**B. Campaigns**
+
+### A. FREE PLAY
+
+When selecting Free Play, provide two map choices:
+
+1. Westeros Only.
+2. Entire Known World.
+
+#### Westeros Only
+
+Use the first supplied reference map.
+
+The playable world should include:
+
+- The North.
+- The Riverlands.
+- The Vale.
+- The Westerlands.
+- The Reach.
+- The Stormlands.
+- Dorne.
+- The Crownlands.
+- The Iron Islands.
+- The lands beyond the Wall.
+
+All important castles, strongholds, cities, ports, islands, geographical landmarks and passages must be positioned appropriately.
+
+#### Entire Known World
+
+Use the second supplied reference map.
+
+Include Westeros and the wider world, especially:
+
+- Essos.
+- The Free Cities.
+- The Dothraki Sea.
+- Slaver's Bay.
+- Qarth.
+- The Bone Mountains.
+- The Painted Mountains.
+- Yi Ti.
+- The Jogos Nhai lands.
+- The Summer Islands.
+- Sothoryos.
+- Ulthos.
+- Asshai and the Shadow Lands.
+- The Stepstones.
+- The other territories visibly represented on the reference image.
+
+Both maps must be completely playable.
+
+The player must be able to choose a house or faction, and every other faction must operate independently through the AI.
+
+### B. CAMPAIGNS
+
+Create four separate campaigns.
+
+They must have distinct starting conditions, gameplay objectives and experiences.
+
+## CAMPAIGN I — THE SEVEN KINGDOMS
+
+A Westeros-focused campaign.
+
+The player chooses a Great House and begins in a historically appropriate political situation.
+
+Include scenarios such as:
+
+- War of the Five Kings.
+- Robert's Rebellion.
+- The struggle for the Iron Throne.
+- Alternative historical starts.
+
+The player's objectives may include:
+
+- Expanding house territory.
+- Defeating rival houses.
+- Securing alliances.
+- Acquiring vassals.
+- Building prestige.
+- Capturing important castles.
+- Claiming the Iron Throne.
+- Establishing a dominant dynasty.
+
+The world should continue evolving independently.
+
+Do not force a predetermined winner.
+
+## CAMPAIGN II — CONQUEST OF THE KNOWN WORLD
+
+A full-world campaign involving Westeros and Essos.
+
+The player can begin as a Westerosi house, a Free City, a Dothraki power, a Ghiscari faction or another eligible civilization.
+
+The experience should include:
+
+- Overseas conquest.
+- Long-distance naval expeditions.
+- Trade networks.
+- Mercenary recruitment.
+- Control of maritime routes.
+- Competition for strategic cities.
+- Intercontinental diplomacy.
+- Expanding a kingdom into an empire.
+
+This campaign should support both aggressive conquest and economic/diplomatic expansion.
+
+## CAMPAIGN III — WINTER HAS ARRIVED
+
+This is an especially important campaign.
+
+It must be an endgame experience, not merely another ordinary map.
+
+The premise:
+
+The player has already established extraordinary dominance over Westeros or the Known World.
+
+Then an existential supernatural threat emerges from beyond the Wall.
+
+The player must face:
+
+- The White Walkers / Others.
+- Armies of the dead.
+- Wights.
+- Powerful supernatural commanders.
+- Ice-based supernatural creatures.
+- Optional ice dragons or undead dragon-like creatures as an original fantasy gameplay interpretation.
+
+The campaign must be divided into multiple phases.
+
+### Phase 0 — The Signs of Winter
+
+Before the actual invasion:
+
+- Strange events occur in the far North.
+- The Night's Watch reports disappearances.
+- Scouts discover supernatural activity.
+- Northern trade and supply routes become dangerous.
+- The player receives warnings.
+
+Do not reveal the entire threat immediately.
+
+### Phase 1 — The Gathering of the Dead
+
+The White Walkers begin gathering forces.
+
+- Small groups of wights attack northern locations.
+- The Night's Watch requests assistance.
+- Wildlings begin moving south.
+- Northern settlements become vulnerable.
+- The player has an opportunity to reinforce the Wall.
+
+### Phase 2 — The Fall of the Wall
+
+The Others launch a major assault.
+
+Create an actual large-scale battle involving:
+
+- Castle Black.
+- Eastwatch-by-the-Sea.
+- Shadow Tower.
+- The strategically important Wall crossings.
+- Multiple defensive positions.
+
+The Wall must have a functioning defensive system.
+
+Its collapse or partial breach should depend on the battle and campaign state, rather than being an arbitrary visual event.
+
+### Phase 3 — The Dead March South
+
+The enemy advances across northern territories.
+
+- Wights attack multiple fronts.
+- Enemy forces capture territory.
+- Winter becomes increasingly severe.
+- Supply lines are disrupted.
+- Food production falls.
+- Armies become harder to maintain.
+- Northern settlements may be abandoned.
+- Other houses must decide whether to cooperate or exploit the crisis.
+
+The enemy should expand like an exceptionally powerful AI civilization.
+
+### Phase 4 — The Great War
+
+A full-scale war between the player's empire and the supernatural enemy.
+
+There should be multiple fronts, important defensive locations and major battles.
+
+Allow the player to:
+
+- Organize defensive lines.
+- Build fortifications.
+- Protect strategic castles.
+- Deploy dragons.
+- Recruit or mobilize special forces.
+- Use dragonglass and Valyrian steel-equipped elite troops.
+- Establish supply and reinforcement corridors.
+- Coordinate surviving factions.
+
+### Phase 5 — The Final Confrontation
+
+A final campaign objective involving the defeat of the White Walkers' leadership.
+
+The enemy must have meaningful weaknesses and powerful capabilities.
+
+Possible victory approaches:
+
+- Defeating the enemy's principal commanders.
+- Eliminating the source of the undead armies.
+- Destroying the major supernatural force.
+- Holding critical strongholds until the enemy army collapses.
+
+A defeated player should be able to lose the campaign through territorial collapse or elimination.
+
+### Phase 6 — Aftermath
+
+If the player wins:
+
+- The surviving world returns to a post-war state.
+- Remaining houses react to the player's victory.
+- Prestige changes.
+- Political relationships change.
+- The player's dynasty gains a major historical achievement.
+- The player receives a campaign victory.
+
+Do not make the White Walkers ordinary nations.
+
+Give them a separate supernatural strategic AI, special forces, unique progression and invasion logic.
+
+Make the campaign replayable.
+
+In Free Play and Campaign I/II, allow the same supernatural event to be enabled as an optional late-game event where appropriate.
+
+**Unlocking requirement:** By default, Campaign III should unlock after the player controls a configurable majority of the relevant world. An example default is 70% of the playable land, combined with a major-power threshold.
+
+It should also be possible to launch a dedicated late-game scenario with a pre-established dominant empire for players who want to experience the invasion directly.
+
+## CAMPAIGN IV — AGE OF DRAGONS
+
+A separate dragon-focused campaign.
+
+This must not simply be the normal map with dragons enabled.
+
+Create a distinctive dragon-dynasty experience.
+
+Include historical scenario selections such as:
+
+- Aegon's Conquest.
+- Dance of the Dragons.
+- The Targaryen dynasty at its height.
+- The decline of dragon power.
+- Alternative dragon-dynasty histories.
+
+The player must be able to control Targaryen forces and, in appropriate scenarios, their rivals.
+
+Include:
+
+- Multiple dragon-owning houses or factions where scenario-appropriate.
+- Dragon riders.
+- Dragon eggs.
+- Dragon growth.
+- Dragon battles.
+- Control of Dragonstone.
+- Dynastic succession.
+- Political rivalry.
+- Competition for dragon eggs and dragon ownership.
+- Different dragon strengths, ages and capabilities.
+
+Dragon warfare must be strategically important.
+
+The campaign should support alternative histories rather than forcing the same scripted ending every time.
+
+---
+
+# PART 3 — MAP DEVELOPMENT USING MY TWO UPLOADED REFERENCES
+
+THIS IS ONE OF THE MOST IMPORTANT PARTS OF THE ENTIRE PROJECT.
+
+I supplied two images specifically as the geographic references for this mode.
+
+Use the actual uploaded images:
+
+1. `westeros (1).webp` — Westeros map.
+2. `asoiaf-known-world-new-mountains.webp` — Entire Known World map.
+
+Their current uploaded paths may be available as:
+
+- `/mnt/data/westeros (1).webp`
+- `/mnt/data/asoiaf-known-world-new-mountains.webp`
+
+Locate the actual files and copy them into the project's asset directory, for example:
+
+`public/assets/fantasy/maps/`
+
+If these exact paths are unavailable in the editor environment, locate the supplied attachments rather than silently substituting an unrelated map.
+
+## 3.1 Follow the reference geography accurately
+
+Do not invent a completely different Westeros.
+
+Study both images in detail.
+
+Follow their:
+
+- Coastlines.
+- Continental proportions.
+- Islands.
+- Mountain ranges.
+- Forest locations.
+- Rivers.
+- Bays.
+- Peninsulas.
+- Deserts.
+- Snow-covered regions.
+- Major geographical divisions.
+- Named locations.
+- Relative positioning of Westeros and Essos.
+
+The Westeros reference is tall and portrait-oriented.
+
+The Known World reference is much wider.
+
+Preserve their natural aspect ratios.
+
+Do not stretch either map to fit a fixed landscape canvas.
+
+Implement correct zooming, panning, fit-to-screen and minimap behaviour.
+
+## 3.2 The reference images must become actual playable geography
+
+Do not simply place a static image behind the game.
+
+The images should serve as the geographic and visual source of truth.
+
+Create actual geographical data that supports the existing pixel-based Blitz simulation.
+
+Recommended architecture:
+
+`src/data/fantasy/maps/`
+
+`src/data/fantasy/regions/`
+
+`src/data/fantasy/holdings/`
+
+`src/data/fantasy/passes/`
+
+`src/engine/fantasy/`
+
+The map definition should support:
+
+- Actual land masks.
+- Ocean masks.
+- Terrain types.
+- Mountain barriers.
+- Forest regions.
+- Rivers.
+- Coastlines.
+- Ownership overlays.
+- Regional borders.
+- Strategic locations.
+- Naval routes.
+- Mountain passages.
+- Fortress locations.
+- Unique strategic terrain modifiers.
+
+Create a fantasy-specific map provider.
+
+Do not use real-world longitude and latitude or Earth country polygon data to generate fictional geography.
+
+Instead, use normalized image coordinates or carefully authored vector paths aligned with the uploaded references.
+
+For example, represent locations with normalized X/Y coordinates from 0 to 1.
+
+Create reusable feature types for:
+
+- Region polygons.
+- Holding locations.
+- Mountain ridges.
+- Forest regions.
+- Rivers.
+- Naval connections.
+- Strategic corridors.
+- Passages.
+
+## 3.3 Proper pixel ownership
+
+Integrate the fantasy maps into the existing pixel ownership system.
+
+Every playable land pixel must be capable of being:
+
+- Owned by a house.
+- Owned by a foreign kingdom.
+- Unclaimed.
+- Captured through an expansion wave.
+- Contested in combat.
+
+The ownership and combat calculations must continue using the existing simulation architecture.
+
+Use properly authored starting territories for every faction.
+
+Do not randomly scatter nations across the fantasy map.
+
+Initial territorial borders must reflect the selected scenario.
+
+Implement a geographic coordinate transformation so all strategic landmarks, armies, castles and territories remain aligned regardless of map zoom or resolution.
+
+## 3.4 Terrain and geography
+
+Use terrain categories appropriate to the world:
+
+- Plains.
+- Rich farmland.
+- Dense forests.
+- Ancient forests.
+- Swamps.
+- Mountains.
+- Snow-covered mountains.
+- Tundra.
+- Desert.
+- Rocky highlands.
+- Coastal terrain.
+- Islands.
+
+Add special defensive modifiers.
+
+Examples:
+
+- The North: winter resistance and defensive advantages.
+- The Neck: extreme movement difficulty.
+- The Vale: mountain defence.
+- Dorne: desert supply penalties and defensive advantages.
+- The Riverlands: extensive crossings and vulnerable river corridors.
+- The Iron Islands: maritime advantages.
+- The Reach: high agricultural productivity.
+
+Implement movement barriers for truly impassable ridgelines and terrain.
+
+Designated mountain passes must be actual traversable corridors.
+
+Do not allow an attack wave to bypass a mountain range simply because adjacent land pixels exist on the other side.
+
+Use explicit passability or traversal-cost data integrated with the existing expansion engine.
+
+## 3.5 Initial geographical entities
+
+Every important region must be represented as structured data.
+
+Create an authoritative database of territories, castles, cities, ports, islands, mountains, forests, rivers, trade locations and passages.
+
+Use the labels visible on the uploaded maps as the foundation.
+
+Where the map displays a named place, preserve its correct spelling and approximate geographical location.
+
+Do not replace important locations with generic names such as City 1 or Castle 2.
+
+## 3.6 Map visual appearance
+
+Maintain the geographic and cartographic character of the supplied references:
+
+- Natural topography.
+- Distinct mountain ridges.
+- Forest coloration.
+- Snow and desert shading.
+- Clear regional boundaries.
+- Legible location labels.
+- Appropriate sea colours.
+
+However, ownership and strategic information must remain interactive.
+
+The political ownership layer should dynamically recolour land without destroying the underlying terrain.
+
+Provide map display layers:
+
+1. Political ownership.
+2. Terrain.
+3. Houses and territories.
+4. Military forces.
+5. Naval forces.
+6. Strategic resources.
+7. Fortifications.
+8. Trade routes.
+9. Supply routes.
+10. Diplomacy.
+11. Dragon locations.
+12. Supernatural threat.
+
+Allow users to toggle layers.
+
+Use both maps in the appropriate selection screens.
+
+Preserve visible original map attribution and verify usage rights before distributing the game with the supplied artwork.
+
+---
+
+# PART 4 — HOUSES, NATIONS AND FACTIONS
+
+Create a complete fantasy faction system.
+
+Do not treat every faction as an ordinary real-world country.
+
+The game must understand:
+
+- Great Houses.
+- Lesser Houses.
+- Vassals.
+- Independent territories.
+- Kingdoms.
+- City-states.
+- Nomadic civilizations.
+- Pirate powers.
+- Supernatural factions.
+
+Each faction requires:
+
+- Unique name.
+- Unique identifier.
+- Colour.
+- Sigil or banner.
+- Capital.
+- Starting territory.
+- Important holdings.
+- Starting resources.
+- Initial military strength.
+- Naval characteristics.
+- Political relationships.
+- Diplomatic personality.
+- AI strategy.
+- Unique strategic bonuses.
+- Historical or scenario-based allegiance.
+
+## 4.1 Great Houses
+
+Include:
+
+- House Stark.
+- House Lannister.
+- House Targaryen.
+- House Baratheon.
+- House Tyrell.
+- House Martell.
+- House Arryn.
+- House Tully.
+- House Greyjoy.
+
+House Targaryen should have scenario-dependent political status.
+
+Do not assume that every Great House exists or owns the same territory in every historical scenario.
+
+## 4.2 Important lesser houses
+
+Create a substantial playable and AI-controlled roster.
+
+Include notable houses such as:
+
+**The North**
+
+Bolton, Mormont, Manderly, Umber, Karstark, Glover, Reed, Dustin, Ryswell, Hornwood, Flint, Cerwyn and other geographically relevant northern houses.
+
+**The Riverlands**
+
+Frey, Blackwood, Bracken, Mallister, Mooton, Piper, Vance, Darry, Whent and other relevant river lords.
+
+**The Vale**
+
+Royce, Corbray, Waynwood, Grafton, Hunter, Belmore, Sunderland and the mountain clans.
+
+**The Westerlands**
+
+Lefford, Crakehall, Marbrand, Brax, Westerling, Farman, Reyne as a historical or extinct house where scenario-appropriate, and other local houses.
+
+**The Reach**
+
+Hightower, Redwyne, Tarly, Rowan, Oakheart, Florent, Fossoway, Beesbury and other notable houses.
+
+**The Stormlands**
+
+Dondarrion, Caron, Tarth, Swann, Connington, Estermont, Selmy, Penrose, Fell and other important bannermen.
+
+**Dorne**
+
+Yronwood, Fowler, Dayne, Manwoody, Wyl, Uller, Qorgyle, Vaith, Allyrion, Jordayne, Santagar and other Dornish houses.
+
+**The Crownlands**
+
+Velaryon, Celtigar, Massey, Darklyn, Rosby, Stokeworth, Hayford, Staunton, Bar Emmon and other notable houses.
+
+**The Iron Islands**
+
+Harlaw, Goodbrother, Drumm, Botley, Blacktyde, Farwynd, Orkwood, Wynch and other ironborn houses.
+
+For every additional important house shown in the reference geography or required by a historical scenario, create a corresponding faction definition.
+
+Do not limit the game to only nine playable Great Houses.
+
+## 4.3 Essosi factions
+
+Include all major Free Cities:
+
+- Braavos.
+- Pentos.
+- Myr.
+- Lys.
+- Tyrosh.
+- Volantis.
+- Norvos.
+- Qohor.
+- Lorath.
+
+Also implement:
+
+- Astapor.
+- Yunkai.
+- Meereen.
+- Qarth.
+- New Ghis.
+- Dothraki khalasars.
+- Lhazar.
+- The Jogos Nhai.
+- Yi Ti.
+- Ibben.
+- The Summer Islands.
+- The Basilisk Isles.
+- The Stepstones.
+- Asshai and the Shadow Lands.
+- Relevant territories of Sothoryos.
+- Other named civilizations visible on the Known World map.
+
+Create regionally appropriate independent powers and neutral territories.
+
+Some distant or dangerous regions may begin unclaimed or as special exploration zones rather than pretending they all have an ordinary centralized state.
+
+---
+
+# PART 5 — HOUSE-SPECIFIC ARTIFICIAL INTELLIGENCE
+
+This is a mandatory system.
+
+I do not want every house behaving like the same generic AI with a different colour.
+
+**Every Great House, lesser house, Essosi civilization and important territory must have a distinct strategic AI personality.**
+
+Create a dedicated faction doctrine database.
+
+For example:
+
+`src/data/fantasy/factionDoctrines.ts`
+
+Each AI profile should define:
+
+- Aggression.
+- Expansion priority.
+- Defensive preference.
+- Naval preference.
+- Cavalry preference.
+- Infantry preference.
+- Siege preference.
+- Economic preference.
+- Diplomacy preference.
+- Alliance willingness.
+- Betrayal risk.
+- Risk tolerance.
+- Fortification priority.
+- Strategic landmark priority.
+- Supply-line preference.
+- Preferred military compositions.
+- Reactions to nearby threats.
+- Behaviour when economically weak.
+- Behaviour when becoming a major power.
+
+These parameters must actually influence decision-making.
+
+## 5.1 Required Westerosi behaviours
+
+### House Stark
+
+- Defensive and disciplined.
+- Strong homeland protection.
+- High loyalty to established alliances.
+- Prioritises northern security.
+- Uses infantry and defensive formations.
+- Prefers holding Winterfell and northern chokepoints.
+- Responds strongly to northern threats.
+
+### House Lannister
+
+- Wealth-driven military expansion.
+- Strong investment in professional soldiers and siege equipment.
+- Uses financial superiority to build armies.
+- Pursues major castles and economically valuable territory.
+- Can use bribery and diplomacy when advantageous.
+
+### House Targaryen
+
+- Ambitious dynastic expansion.
+- Dragon-related strategic priorities when available.
+- Strong interest in royal claims.
+- Aggressive attempts to centralise authority.
+- Protects dragon assets and important dynastic holdings.
+
+### House Baratheon
+
+- Aggressive conventional warfare.
+- Heavy infantry and strong assaults.
+- Prioritises important royal and coastal strongholds.
+- Opportunistic alliances during conflicts.
+
+### House Tyrell
+
+- Strong economy and food production.
+- Large armies through superior resources.
+- Diplomatic coalition building.
+- Protects agricultural centres and Highgarden.
+- Uses economic superiority to sustain prolonged warfare.
+
+### House Martell
+
+- Defensive and patient.
+- Strong desert and mountain advantages.
+- Uses ambushes, attrition and asymmetric attacks.
+- Exploits hostile supply conditions.
+- Avoids unnecessary frontal battles.
+
+### House Arryn
+
+- Strong mountain fortifications.
+- Defensive and relatively cautious.
+- Protects access to the Vale.
+- Uses elite knights and fortified approaches.
+- Places enormous importance on the Bloody Gate.
+
+### House Tully
+
+- Coalition-oriented.
+- Prioritises the security of the Riverlands.
+- Uses rivers and important crossings.
+- Seeks alliances when threatened.
+- Can be vulnerable to multiple-front warfare.
+
+### House Greyjoy
+
+- Highly maritime.
+- Strong preference for naval raids.
+- Targets coastal settlements, ports and weak trade routes.
+- Uses longships and fast raids.
+- Avoids prolonged conventional inland wars unless strategically advantageous.
+
+## 5.2 More specific house behaviour
+
+Implement unique profiles for the lesser houses too.
+
+Examples:
+
+- House Frey: defensive crossing control, toll income, strategic opportunism and diplomacy.
+- House Manderly: commerce, harbour construction and naval investment.
+- House Bolton: calculated aggression, deception, intimidation and opportunistic expansion.
+- House Mormont: determined defensive warfare and protection of island holdings.
+- House Reed: swamp ambushes, difficult terrain and unconventional defence.
+- House Royce: disciplined mountain warfare and fortification.
+- House Corbray: elite knights and aggressive tactical engagements.
+- House Hightower: economic wealth, trade and strategic investment.
+- House Redwyne: naval superiority, merchant fleets and sea-lane control.
+- House Tarly: aggressive field warfare and disciplined troops.
+- House Dondarrion: frontier raiding and quick responses.
+- House Yronwood: defensive control of the Boneway and eastern Dornish approaches.
+- House Fowler: strong defence of the Prince's Pass.
+- House Dayne: elite forces and defence of important southern holdings.
+- House Velaryon: powerful fleets, maritime trade and naval expeditions.
+- House Harlaw: naval power and Ironborn regional influence.
+
+These are baseline strategic identities, not rigid scripts. They must adapt to the actual military and political situation.
+
+## 5.3 Essosi AI doctrines
+
+Give each major Essosi power unique behaviour.
+
+- Braavos: finance, maritime strength, trade, diplomacy and naval deterrence.
+- Pentos: merchant wealth, alliances and economic influence.
+- Myr: craftsmanship, engineering, military equipment and trade.
+- Lys: maritime commerce, diplomacy and intrigue.
+- Tyrosh: naval strength, mercenary forces and aggressive commercial competition.
+- Volantis: expansionist imperial ambitions, manpower and military organisation.
+- Norvos: conservative defensive warfare and fortified territory.
+- Qohor: elite mercenary forces, smithing and pike-oriented infantry.
+- Lorath: maritime trade and strategic isolation.
+- Dothraki khalasars: exceptionally fast cavalry raids, open-terrain movement and limited conventional siege warfare.
+- Astapor: Unsullied recruitment and military commerce.
+- Yunkai: wealthy commercial and mercenary networks.
+- Meereen: major urban strongholds, infantry and political control.
+- Qarth: trade wealth, merchant fleets and diplomatic isolation.
+- Yi Ti: imperial-scale resources, large armies, centralisation and regional dominance.
+- Jogos Nhai: mobile raiding, nomadic warfare and rapid retreats.
+- Summer Islands: maritime trade, distinctive ships and archery.
+- Ibben: maritime activity, tough land forces and northern trading networks.
+- Stepstones pirates: piracy, naval raiding and disruption of commercial routes.
+- Sothoryos: dangerous terrain, jungle hazards and exploration risk rather than automatically behaving like a conventional empire.
+- Asshai and the Shadow Lands: rare, mysterious supernatural events and special strategic effects.
+
+Create a similarly distinct AI definition for every other important playable territory.
+
+Do not merely apply these descriptions to text labels. Their preferred decisions, actions and military deployment must visibly reflect them.
+
+---
+
+# PART 6 — MILITARY SYSTEM
+
+Replace modern or generic military presentation with a medieval fantasy military system.
+
+The core combat engine remains the Blitz engine.
+
+The way armies are represented, equipped and strategically deployed changes completely.
+
+## 6.1 Land forces
+
+Introduce:
+
+- Levies.
+- Men-at-arms.
+- Spearmen.
+- Swordsmen.
+- Archers.
+- Crossbowmen.
+- Heavy infantry.
+- Elite household guards.
+- Knights.
+- Light cavalry.
+- Heavy cavalry.
+- Dothraki screamers.
+- Unsullied.
+- Ironborn reavers.
+- Dornish spearmen.
+- Northern infantry.
+- Mountain clansmen.
+- Sellswords.
+- Mercenary companies.
+- Special scenario-specific troops.
+
+Give each unit type:
+
+- Cost.
+- Combat strength.
+- Defensive strength.
+- Speed.
+- Upkeep.
+- Terrain bonuses.
+- Counter-units.
+- Recruitment requirements.
+
+Use aggregated troop forces if necessary to preserve the performance of the existing Blitz system.
+
+However, make army composition strategically important.
+
+Do not create thousands of individually simulated soldiers.
+
+## 6.2 Siege warfare
+
+Introduce:
+
+- Battering rams.
+- Trebuchets.
+- Mangonels.
+- Catapults.
+- Siege towers.
+- Defensive engines.
+- Wall repairs.
+- Castle garrisons.
+- Specialised siege forces.
+
+Siege equipment should influence castle battles and capture duration.
+
+## 6.3 Buildings
+
+Create fantasy equivalents for the existing building/action slots.
+
+Possible equivalents:
+
+| Existing Blitz function | Fantasy equivalent |
+|---|---|
+| City | Castle, holdfast or fortified settlement |
+| Port | Harbour or shipyard |
+| Factory | Market, mine, smithy or production centre |
+| Bunker | Stone fortress or defensive wall |
+| Barracks | Training yard |
+| Airport | Scout camp or cavalry staging post |
+| SAM | Scorpion emplacement or anti-dragon defence |
+| Launchpad | Siege yard |
+| Warship | Longship, galley or warship |
+| Paratrooper | Cavalry raid or covert landing |
+| Missile | Catapult or trebuchet barrage |
+| Nuke | High-tier wildfire or special siege action, only where scenario-appropriate |
+| MIRV | Major coordinated grand siege action |
+
+Do not leave modern nuclear missiles, airports, jet fighters or industrial factories visible in Fantasy Mode.
+
+Use existing technical slots only as an internal compatibility convenience if appropriate; player-facing names, costs, effects and artwork must be fantasy-specific.
+
+Do not let fantasy actions accidentally activate modern weapon logic.
+
+---
+
+# PART 7 — NAVAL WARFARE
+
+Ships must feel appropriate to the world.
+
+Introduce:
+
+- Ironborn longships.
+- War galleys.
+- Merchant cogs.
+- Transport vessels.
+- Royal fleets.
+- Braavosi merchant ships.
+- Volantene warships.
+- Summer Islander swan ships.
+- Pirate vessels.
+- Special campaign ships.
+
+Each type should differ in:
+
+- Speed.
+- Capacity.
+- Combat strength.
+- Trade value.
+- Durability.
+- Upkeep.
+- Raiding capability.
+
+Maintain the current boat-based movement and sea-routing systems where possible.
+
+Implement:
+
+1. Naval combat.
+2. Fleet interception.
+3. Coastal raids.
+4. Overseas troop deployment.
+5. Port blockades.
+6. Merchant protection.
+7. Trade disruption.
+8. Sea-lane control.
+9. Fleet upgrades.
+10. Pirate attacks.
+
+Naval battles should be actual gameplay events.
+
+Do not simply display decorative boats passing over the water.
+
+---
+
+# PART 8 — DRAGON SYSTEM
+
+Dragons are a major part of the fantasy experience.
+
+They must be powerful, rare and strategically meaningful.
+
+Do not make them ordinary units that can simply be purchased repeatedly.
+
+## 8.1 Dragon unlocking
+
+In normal Free Play, use a major-power and preferably supreme-power progression requirement.
+
+The recommended default is:
+
+The player must become a recognised supreme power, then gain access to a special dragon opportunity through a surviving dragon, an eligible dragon egg or a scenario-specific event.
+
+Age of Dragons may provide dragons from the start depending on the chosen historical scenario.
+
+## 8.2 Dragon development
+
+Every dragon needs its own state:
+
+- Unique name.
+- Owner.
+- Age.
+- Size.
+- Strength.
+- Health.
+- Experience.
+- Rider.
+- Temperament.
+- Loyalty.
+- Fatigue.
+- Growth.
+- Combat history.
+
+Dragons must grow stronger over time.
+
+Different dragons should have different capabilities and ages.
+
+## 8.3 Dragon warfare
+
+A dragon should be able to:
+
+- Fly across territories.
+- Attack ground armies.
+- Attack fortifications.
+- Burn important infrastructure.
+- Attack ships.
+- Support an advancing expansion wave.
+- Defend strategic holdings.
+- Participate in major battles.
+
+Dragon damage must be substantial but not unlimited.
+
+Use cooldowns, fatigue, vulnerability and recovery.
+
+Do not allow a single dragon to capture the entire map instantly.
+
+## 8.4 Counters
+
+Introduce appropriate anti-dragon systems:
+
+- Scorpions.
+- Defensive towers.
+- Specialised fortifications.
+- Ambushes.
+- Anti-dragon tactics.
+- Vulnerable flight conditions.
+- Strategic protection of dragons.
+
+Losing a dragon should be a major event with lasting consequences.
+
+## 8.5 Ice creatures
+
+In Winter Has Arrived, the supernatural enemy may deploy ice wyrms, undead dragon-like creatures or other rare flying threats.
+
+These must be separate units with separate mechanics from the player's dragons.
+
+---
+
+# PART 9 — POLITICAL SYSTEMS AND DYNASTIES
+
+Fantasy Mode needs a much deeper political layer.
+
+## 9.1 House Reputation
+
+Implement a proper House Reputation / Prestige system.
+
+Every house has its own prestige score.
+
+Reputation should increase through:
+
+- Winning wars.
+- Defeating powerful rivals.
+- Capturing legendary castles.
+- Forming important alliances.
+- Successful political marriages.
+- Controlling the Iron Throne.
+- Completing legendary achievements.
+- Winning major battles.
+- Expanding a house's influence.
+- Defeating supernatural enemies.
+
+Reputation should decrease through:
+
+- Losing wars.
+- Losing major holdings.
+- Losing the capital.
+- Betraying alliances.
+- Breaking oaths.
+- Failing to defend vassals.
+- Losing prestigious battles.
+- Suffering major dynastic defeats.
+
+Reputation must be different from gold and military strength.
+
+A wealthy house is not automatically prestigious.
+
+A powerful house may have little legitimacy.
+
+### Reputation consequences
+
+High prestige should influence:
+
+- Diplomatic acceptance.
+- Alliance opportunities.
+- Vassal loyalty.
+- House marriage proposals.
+- Support for claims to the Iron Throne.
+- Political influence.
+- Rival reactions.
+- Negotiation strength.
+
+Create a visible House Prestige ranking.
+
+Display each house's:
+
+- Reputation score.
+- Prestige tier.
+- Major achievements.
+- Recent victories.
+- Notable defeats.
+
+## 9.2 Royal Treasury
+
+When a house rules the Seven Kingdoms, introduce a separate Royal Treasury.
+
+The ruler should be able to levy taxes on subordinate kingdoms and vassal houses.
+
+The treasury must be separate from the ruler's personal house wealth.
+
+Include:
+
+- Royal tax rate.
+- Vassal tribute.
+- Royal revenue.
+- Royal expenditure.
+- Military expenditure.
+- Treasury balance.
+- Tax disputes.
+- Vassal satisfaction.
+
+High taxation should increase the ruler's income but risk:
+
+- Discontent.
+- Loss of loyalty.
+- Rebellion.
+- Defection.
+- Diplomatic hostility.
+
+Low taxation should improve vassal relations but reduce revenue.
+
+The player should have meaningful economic choices.
+
+Allow the Crown to use royal revenue for:
+
+- Royal armies.
+- Naval expansion.
+- Fortifications.
+- Campaigns.
+- Defensive preparation.
+- Royal infrastructure.
+
+A ruler must not automatically receive the entire income of every subordinate house.
+
+## 9.3 Vassalage and loyalty
+
+Create a real hierarchy:
+
+Crown / King → Great Houses → Lesser Houses → Their holdings.
+
+The hierarchy can vary by scenario.
+
+Introduce:
+
+- Allegiance.
+- Loyalty.
+- Tribute.
+- Military obligations.
+- Autonomy.
+- Independence movements.
+- Vassal revolts.
+- Succession disputes.
+
+A subordinate house should have its own military and economy while also being subject to its liege.
+
+## 9.4 Political marriages
+
+Implement marriage diplomacy.
+
+A marriage may:
+
+- Strengthen alliances.
+- Improve house relations.
+- Create succession opportunities.
+- Resolve claims.
+- Increase prestige.
+- Establish dynastic connections.
+
+Marriages must not be purely decorative.
+
+## 9.5 Claims and succession
+
+Create:
+
+- Iron Throne claims.
+- Regional claims.
+- Dynastic succession.
+- Legitimate heirs.
+- Disputed succession.
+- Rebellion opportunities.
+- House extinction consequences.
+
+Scenario-specific succession information should be respected.
+
+## 9.6 House extinction
+
+A dynasty must be capable of becoming extinct.
+
+If a house loses its final stronghold:
+
+- Its remaining holdings may be absorbed by its conqueror.
+- Its vassals may become independent.
+- Some territories may transfer to the liege.
+- Rivals may compete over disputed lands.
+- Dynastic claims may pass to eligible relatives if supported by the scenario.
+- A historical house may remain in the data as extinct for chronicle purposes.
+
+Do not leave defeated houses permanently alive simply because their names exist in the faction database.
+
+A conquered house should no longer behave as a fully independent power.
+
+---
+
+# PART 10 — WINTER AND SUPPLY-LINE SYSTEM
+
+Implement a meaningful military logistics system.
+
+Armies operating far from their homeland or friendly holdings must experience supply problems.
+
+Supply should depend on:
+
+- Distance from friendly territory.
+- Control of connecting regions.
+- Access to roads.
+- Access to ports.
+- Enemy blockades.
+- Weather.
+- Season.
+- Food availability.
+- Mountain crossings.
+- River crossings.
+- Hostile territory.
+
+Armies outside supply should experience appropriate penalties:
+
+- Reduced combat strength.
+- Reduced movement effectiveness.
+- Reduced troop recovery.
+- Higher upkeep.
+- Desertion or attrition under severe conditions.
+
+Supply lines must be displayed on the map.
+
+The player must be able to identify:
+
+- Supplied armies.
+- Poorly supplied armies.
+- Blocked routes.
+- Vulnerable connections.
+- Enemy interdiction.
+- Naval supply routes.
+
+Implement winter as a strategic condition.
+
+During winter:
+
+- Northern movement becomes more difficult.
+- Food production decreases in harsh areas.
+- Armies may lose troops through attrition.
+- Supply costs rise.
+- Certain routes become dangerous.
+- Defensive fortifications become more valuable.
+
+Do not apply the same winter penalty equally to every territory.
+
+The North should be comparatively prepared for winter.
+
+Dorne should experience different seasonal and logistical challenges.
+
+---
+
+# PART 11 — STRATEGIC PASSES, CROSSINGS AND GEOGRAPHICAL CHOKEPOINTS
+
+This system must be implemented carefully.
+
+I specifically want important mountain passes, river crossings and geographical corridors to affect actual military movement and defensive strategy.
+
+They should not simply be location labels.
+
+Create a dedicated strategic passage database.
+
+Each passage should have:
+
+- Name.
+- Passage type.
+- Geographic coordinates.
+- Connected territories.
+- Controlling house or castle.
+- Defensive bonus.
+- Maximum traversal width or capacity.
+- Movement cost.
+- Strategic value.
+- Naval or land connection where applicable.
+
+## 11.1 Westerosi passages and chokepoints
+
+Include the following:
+
+### The Neck and Causeway
+
+The Causeway is the critical dry route through the Neck.
+
+Moat Cailin controls the northern approach.
+
+Its strategic importance must be reflected in combat.
+
+The swamp itself should be extremely difficult to traverse.
+
+Crannogmen should receive special local mobility and defensive advantages.
+
+### The Twins / The Crossing
+
+A fortified bridge crossing over the Green Fork.
+
+This is not a mountain pass, but it must operate as one of the most important strategic river crossings.
+
+House Frey should receive defensive and diplomatic advantages from controlling it.
+
+### The High Road / Eastern Road / Mountain Road
+
+This is the route through the Mountains of the Moon towards the Bloody Gate and the Vale.
+
+### The Bloody Gate
+
+One of the most important defensive gateways into the Vale.
+
+The controlling faction should gain an exceptional defensive advantage.
+
+An attacking force should be forced to deal with its fortifications and narrow approach.
+
+### The Gates of the Moon
+
+Treat as an associated outer defensive holding and staging location on the approach to the Eyrie.
+
+### The Golden Tooth and its hill road
+
+The Golden Tooth commands the important route through the eastern hills between the Westerlands and Riverlands.
+
+It must influence movement and offensive access towards Riverrun.
+
+### The Boneway / Stone Way
+
+The eastern major pass through the Red Mountains.
+
+House Yronwood should receive a powerful defensive advantage from controlling its approaches.
+
+### The Prince's Pass / Wide Way
+
+The western major pass through the Red Mountains.
+
+House Fowler and Skyreach should be important to control of this corridor.
+
+The older name Wide Way should be available in historically appropriate scenarios.
+
+### Dornish Marches secondary mountain passes
+
+Create additional secondary mountain routes based on the geographical reference map.
+
+Do not invent canonical names for unnamed passes.
+
+Where a pass is not explicitly named in the lore, give it a neutral geographical description or an appropriately identified local label.
+
+### The Wall
+
+Treat its major gateways and associated strongholds as strategic crossings:
+
+- Castle Black.
+- Eastwatch-by-the-Sea.
+- Shadow Tower.
+- The Black Gate beneath the Nightfort.
+
+These should play a role in normal northern movement and be especially important during Winter Has Arrived.
+
+## 11.2 Essosi mountain passages
+
+On the Entire Known World map, also implement:
+
+- Steel Road.
+- Sand Road.
+- Stone Road.
+- Demon Road, represented as a historic Valyrian route through the southern Painted Mountains.
+- Silk Road, represented as an important commercial network connected to the Stone Road.
+
+The Steel Road, Sand Road and Stone Road must be represented as important mountain corridors.
+
+## 11.3 Important maritime chokepoints
+
+Also implement:
+
+- The Stepstones.
+- The Gullet.
+- The Narrow Sea.
+- The Bite.
+- The Sea of Dorne.
+- The Blackwater Bay entrance.
+- Important passages between the Iron Islands and the mainland.
+- Major maritime corridors visible on the reference map.
+
+The Stepstones should be particularly valuable because they influence maritime travel between the Narrow Sea and the Summer Sea.
+
+The Gullet should control important naval access to Blackwater Bay.
+
+## 11.4 How chokepoints affect gameplay
+
+Examples:
+
+- A small force controlling the Bloody Gate should be capable of resisting a substantially larger invading force.
+- Moat Cailin should make a southern invasion into the North extremely difficult.
+- The Twins should offer a major advantage when controlled by House Frey.
+- The Golden Tooth should protect the eastern approaches of the Westerlands.
+- The Boneway and Prince's Pass should make the Red Mountains militarily important.
+- The Stepstones should influence trade, piracy and naval wars.
+- The Gullet should be important for access to King's Landing and Blackwater Bay.
+
+These systems must operate with the pixel-based combat engine.
+
+Do not create a second completely independent movement system that conflicts with the existing simulation.
+
+---
+
+# PART 12 — TRADE AND SMUGGLING
+
+Introduce a proper fantasy trade system.
+
+Important resources:
+
+- Gold.
+- Food.
+- Iron.
+- Timber.
+- Stone.
+- Rare metals.
+- Valyrian steel.
+- Dragonglass.
+- Other scenario-specific resources.
+
+Create trade routes connecting major cities and ports.
+
+Examples:
+
+- King's Landing.
+- Oldtown.
+- White Harbor.
+- Lannisport.
+- Gulltown.
+- Braavos.
+- Pentos.
+- Volantis.
+- Qarth.
+- Slaver's Bay.
+- Other important Essosi markets.
+
+Trade should depend on:
+
+- Safety.
+- Naval strength.
+- Port control.
+- Political relations.
+- Blockades.
+- Geography.
+- Supply availability.
+
+## Smuggling system
+
+I specifically want smuggling to remain possible during naval blockades.
+
+When an ordinary trade route is blocked:
+
+- Secret alternative routes may become available.
+- Merchant vessels may travel using less obvious paths.
+- Some trade can continue.
+- Smuggling should generate reduced profit compared with normal legal commerce.
+- There should be a risk of discovery.
+- Enemy patrols can intercept smugglers.
+- Smuggling networks may increase in value during prolonged wars.
+
+Introduce a smuggling interface that displays:
+
+- Available secret routes.
+- Estimated income.
+- Interception risk.
+- Route owner.
+- Enemy control.
+- Relevant ports.
+
+This should be a strategic system, not a random gold bonus.
+
+---
+
+# PART 13 — SIEGES AND FORTIFICATIONS
+
+Large castles must be genuinely difficult to capture.
+
+Do not allow a large fortified castle to fall merely because an ordinary expansion wave reaches it.
+
+Examples of important strongholds include:
+
+- Winterfell.
+- The Eyrie.
+- Casterly Rock.
+- King's Landing.
+- Storm's End.
+- Highgarden.
+- Dragonstone.
+- Riverrun.
+- Harrenhal.
+- Oldtown.
+- Pyke.
+- Sunspear.
+- The Twins.
+- Moat Cailin.
+- The Dreadfort.
+- The Hightower.
+- Other major castles.
+
+Implement a proper siege system.
+
+A siege should track:
+
+- Castle tier.
+- Defenders.
+- Fortification condition.
+- Wall integrity.
+- Garrison.
+- Food reserves.
+- Siege equipment.
+- Attacking troop numbers.
+- Siege duration.
+- Relief armies.
+- Supply conditions.
+- Breach progress.
+
+A small force should not easily capture a major fortress.
+
+Siege equipment should accelerate progress.
+
+Trebuchets, battering rams and siege towers should have appropriate effects.
+
+A relief army can break a siege.
+
+Starvation can weaken defenders over time.
+
+Different castles should have different defensive strengths based on location and architecture.
+
+However, preserve the original Blitz feeling.
+
+Sieges should integrate with the existing pixel-frontier capture system. They must not make all territorial expansion slow or cumbersome.
+
+Apply the prolonged siege mechanics to designated strongholds and fortified settlements.
+
+---
+
+# PART 14 — HOUSE, TERRITORY AND FACTION-SPECIFIC ADVANTAGES
+
+Give major houses and civilizations unique benefits.
+
+Examples:
+
+- Stark: cold-weather resistance and strong northern defence.
+- Lannister: improved gold income.
+- Tyrell: agricultural and food-production advantages.
+- Greyjoy: naval raids and maritime speed.
+- Martell: desert warfare and attrition resistance.
+- Arryn: mountain fortification advantages.
+- Tully: river-crossing and coalition benefits.
+- Baratheon: powerful conventional infantry.
+- Targaryen: dragon-related advantages where appropriate.
+
+House advantages should have meaningful strengths and weaknesses.
+
+Avoid making every faction equally powerful in every area.
+
+Their starting positions, resources, geography and AI should create different strategic challenges.
+
+---
+
+# PART 15 — FANTASY PRE-GAME SETTINGS
+
+THIS REQUIREMENT IS CRITICAL.
+
+I want ALL the useful existing Classic Blitz pre-game controls and configuration options to remain available in Fantasy Mode.
+
+Do not create a simplified setup menu that removes the settings I already have.
+
+Fantasy Mode needs its own content presentation, but it should preserve the existing game-control philosophy.
+
+## 15.1 Mode and AI behaviour
+
+Maintain the existing choice:
+
+- Classic AI behaviour.
+- Advanced AI behaviour.
+
+These are AI/gameplay behaviour settings, not the universe selector.
+
+Fantasy Mode should be able to use either behaviour, with faction-specific doctrines applied in both.
+
+## 15.2 Map selection
+
+Provide:
+
+- Westeros Only.
+- Entire Known World.
+
+## 15.3 World size
+
+Retain:
+
+- Compact.
+- Standard.
+- Large.
+- Huge.
+
+Adapt these settings to fantasy map resolution, map detail, and appropriate AI faction density.
+
+Do not distort geography just to accommodate different sizes.
+
+## 15.4 Historical scenario / starting period
+
+Replace inappropriate industrial/modern era selections with fantasy-appropriate starting scenarios.
+
+Examples:
+
+- Aegon's Conquest.
+- Dance of the Dragons.
+- Robert's Rebellion.
+- War of the Five Kings.
+- A custom alternate-history sandbox.
+
+Do not expose modern military technology in Fantasy Mode.
+
+## 15.5 Match duration
+
+Retain the existing options:
+
+- 15 minutes.
+- 30 minutes.
+- 60 minutes.
+- 120 minutes.
+- Unlimited.
+
+## 15.6 Victory area goal
+
+Retain the existing configurable territory goal.
+
+Use the existing 20–100% range and 5% increments.
+
+Also allow fantasy campaigns to have their own additional objectives.
+
+## 15.7 AI difficulty
+
+Retain:
+
+- Easy.
+- Normal.
+- Hard.
+- Expert.
+- Adaptive.
+
+Adapt difficulty to fantasy factions without removing the original difficulty control.
+
+## 15.8 Diplomatic unpredictability
+
+Keep the existing setting for autonomous diplomatic unpredictability.
+
+Let the user enable or disable unexpected AI diplomacy.
+
+The existing diplomacy randomness scale should remain configurable wherever it is exposed.
+
+## 15.9 Negotiated alliance exits
+
+Preserve the existing negotiated alliance exit setting.
+
+Its original functionality should remain available in Fantasy Mode.
+
+## 15.10 Player faction selection
+
+Replace the real-world country picker in Fantasy Mode with a searchable faction and house picker.
+
+Show:
+
+- House or faction name.
+- Colour.
+- Sigil.
+- Region.
+- Capital.
+- Starting territory.
+- Military strengths.
+- Economic strengths.
+- AI or player availability.
+- Difficulty of playing that faction.
+
+Allow selection of every eligible major house and civilization.
+
+## 15.11 Expansion designs
+
+VERY IMPORTANT:
+
+Preserve the existing 12 expansion patterns and make them available in Fantasy Mode.
+
+They include:
+
+1. Balanced Tide.
+2. Blitz Spearhead.
+3. Concentric Shockwave.
+4. Pincer Envelopment.
+5. Coastal Ribbon.
+6. Diamond Phalanx.
+7. Crossfire Axes.
+8. Spiral Vortex.
+9. Tendril Fingers.
+10. Hexagonal Lattice.
+11. Serrated Sawtooth.
+12. Starburst Surge.
+
+These are part of the core appeal of my game.
+
+Do not remove them because Fantasy Mode uses castles and medieval armies.
+
+Their visual presentation can be fantasy-themed, but their existing behaviour must remain recognisable.
+
+## 15.12 All seven expansion control sliders
+
+Preserve the complete `ExpansionControlsPanel`.
+
+The following seven live controls must remain present and fully functional:
+
+| Control | Existing range |
+|---|---|
+| Base Expansion Speed | 0.4×–3.0× |
+| Defeat Collapse Surge | 1.0×–3.5× |
+| Landmass Finish Acceleration | 1.0×–3.0× |
+| Troop Strength Scaling | 0.0×–2.0× |
+| Multi-Direction Spread Bias | 0.0×–2.0× |
+| Narrow Space Compression | 0.5×–2.5× |
+| Combat Pressure Response | 0.5×–2.0× |
+
+Retain their existing step size of 0.1.
+
+Retain the reset-to-defaults control.
+
+The values must feed directly into the live fantasy simulation.
+
+They must not merely change UI numbers.
+
+The expansion designs and these seven sliders are extremely important.
+
+## 15.13 Additional player controls
+
+Preserve the other existing player controls:
+
+- Auto-expansion toggle.
+- Troops-send percentage selection.
+- Game speed: 1×, 2× and 4×.
+- Pause and resume.
+- Sound mute.
+- Existing player attack controls.
+
+Retain the existing troop-send presets:
+
+- 10%.
+- 25%.
+- 35%.
+- 50%.
+- 75%.
+- 100%.
+
+Where appropriate, allow the user to set default Auto-Expand and deployment behaviour before launching the game.
+
+The player should retain access to these controls during Fantasy Mode.
+
+## 15.14 Fantasy-specific additional settings
+
+Add useful options without removing existing controls:
+
+- House reputation effects enabled.
+- Royal taxation difficulty.
+- Supply system difficulty.
+- Winter severity.
+- Siege realism.
+- Supernatural events enabled/disabled where campaign rules permit.
+- Dragon availability.
+- Starting house reputation.
+- Historical accuracy versus alternate-history sandbox.
+- Starting diplomacy.
+- Number of active factions where compatible with the selected map.
+
+Campaign-specific restrictions should be clearly explained.
+
+If a scenario fixes a setting, show the setting and explain why it is fixed instead of silently hiding it.
+
+## 15.15 Settings persistence
+
+Remember Fantasy Mode settings separately.
+
+Switching between Classic Blitz and Fantasy Mode must not overwrite the other mode's saved preferences.
+
+---
+
+# PART 16 — DYNAMIC EVENTS AND WORLD CHRONICLE
+
+Introduce a fantasy-specific event system.
+
+Examples:
+
+- A Great House declares war.
+- A lord dies.
+- A disputed succession begins.
+- An alliance is formed.
+- A vassal rebels.
+- A marriage is arranged.
+- A castle is captured.
+- A famous house becomes extinct.
+- The Iron Throne changes hands.
+- A dragon egg is discovered.
+- A dragon hatches.
+- A dragon rider is defeated.
+- A fleet blockades a port.
+- A smuggling route is exposed.
+- A major battle is won.
+- The Wall comes under attack.
+- The White Walkers begin moving south.
+
+Create a dynamic chronicle/news system.
+
+It should describe important world events as they happen.
+
+For example:
+
+"House Stark has secured the northern mountain passes."
+
+"House Greyjoy has launched a naval raid against the western coast."
+
+"House Lannister has captured Riverrun."
+
+"The Iron Throne has passed to a new dynasty."
+
+"Winter Has Arrived: The Wall is under assault."
+
+Keep the map interface readable.
+
+Use the existing notification architecture where possible.
+
+---
+
+# PART 17 — VISUAL DESIGN AND INTERFACE
+
+The fantasy experience should feel significantly different from Classic Blitz.
+
+Keep the same underlying interaction model, but create a new visual identity.
+
+Use:
+
+- Medieval parchment-inspired menus.
+- Dark stone panels.
+- Heraldic banners.
+- House sigils.
+- Royal gold accents.
+- Distinct faction colours.
+- Medieval-style icons.
+- Fantasy-themed notifications.
+- Map labels styled like a historical atlas.
+
+Avoid an overly bright modern military UI.
+
+Create:
+
+1. Fantasy Mode selection screen.
+2. Fantasy map selector.
+3. Faction-selection screen.
+4. Historical scenario-selection screen.
+5. House information panel.
+6. Royal Treasury panel.
+7. House Reputation panel.
+8. Supply-line overview.
+9. Trade and smuggling interface.
+10. Siege information interface.
+11. Dragon management panel.
+12. Campaign progress interface.
+13. Winter threat overview.
+14. Fantasy chronicle.
+15. Fantasy-specific victory screens.
+
+The interface should be consistent and usable.
+
+Do not clutter the map with too many labels, icons or animations.
+
+---
+
+# PART 18 — TECHNICAL ARCHITECTURE
+
+Keep the implementation modular and maintainable.
+
+Suggested structure:
+
+`src/data/fantasy/`
+
+- `maps/`
+- `factions/`
+- `houses/`
+- `territories/`
+- `holdings/`
+- `landmarks/`
+- `passes/`
+- `units/`
+- `ships/`
+- `dragons/`
+- `scenarios/`
+- `campaigns/`
+- `factionDoctrines.ts`
+- `fantasyEconomy.ts`
+- `fantasyEvents.ts`
+
+`src/engine/fantasy/`
+
+- `fantasyMap.ts`
+- `fantasyInitialization.ts`
+- `fantasyDiplomacy.ts`
+- `fantasyPrestige.ts`
+- `royalTreasury.ts`
+- `fantasyLogistics.ts`
+- `fantasyTrade.ts`
+- `smugglingEngine.ts`
+- `fantasySiege.ts`
+- `fantasyAI.ts`
+- `dragonEngine.ts`
+- `winterCampaign.ts`
+- `fantasyCampaignManager.ts`
+
+`src/components/fantasy/`
+
+- FantasySetup.
+- FantasyMap.
+- HousePicker.
+- HousePanel.
+- RoyalTreasuryPanel.
+- PrestigePanel.
+- SupplyPanel.
+- SiegePanel.
+- DragonPanel.
+- WinterCampaignPanel.
+- FantasyChronicle.
+
+These names are architectural suggestions, not instructions to create redundant files.
+
+Reuse existing components when possible.
+
+## 18.1 Data architecture
+
+Introduce typed fantasy-specific configuration.
+
+Examples:
+
+`FantasyMapDefinition`
+
+`FantasyFactionDefinition`
+
+`FantasyHouseDefinition`
+
+`FantasyHoldingDefinition`
+
+`FantasyPassDefinition`
+
+`FantasyScenarioDefinition`
+
+`FantasyCampaignDefinition`
+
+`FantasyWorldState`
+
+`FantasyHouseState`
+
+`DragonUnit`
+
+`FantasySiegeState`
+
+`WinterThreatState`
+
+Keep dynamic simulation state separate from static content definitions.
+
+Use unique stable identifiers rather than faction display names as internal IDs.
+
+## 18.2 Integrating with existing simulation
+
+Use the existing `BlitzSimulation` as the underlying real-time combat and territorial engine.
+
+Add a content-provider or configuration mechanism to select:
+
+- Classic data.
+- Fantasy data.
+
+The fantasy implementation must provide the appropriate:
+
+- Map.
+- Factions.
+- Landmarks.
+- Buildings.
+- Military units.
+- Naval units.
+- AI doctrines.
+- Events.
+- Strategic locations.
+
+Avoid hardcoding Fantasy Mode into every line of the original Classic implementation.
+
+Keep mode-specific behaviours behind clearly defined interfaces or conditional systems.
+
+Use the existing `ExpansionWave` and `ownerGrid` system for normal territory expansion.
+
+Extend `Nation` only where necessary and keep new fantasy political/dynastic state in dedicated structures.
+
+Do not use the current airplane or missile systems as a lazy substitute for dragons.
+
+Dragons should be dedicated simulation entities.
+
+---
+
+# PART 19 — SAVE SYSTEM AND COMPATIBILITY
+
+Every mode must save its own world state.
+
+Fantasy saves must include:
+
+- Map selection.
+- Scenario.
+- Campaign identity.
+- Faction ownership.
+- Territory ownership.
+- Troops.
+- Gold and resources.
+- Buildings.
+- Ships.
+- Trade routes.
+- Smuggling networks.
+- House prestige.
+- Royal Treasury.
+- Vassal relationships.
+- Political marriages.
+- Succession.
+- Supply state.
+- Siege state.
+- Dragon state.
+- Winter threat phase.
+- Campaign progress.
+- Victory or defeat status.
+
+If the currently running `BlitzSimulation` does not have the save/restore support needed for these fields, implement the appropriate Fantasy/Blitz snapshot functionality.
+
+Inspect the existing `storage.ts` and legacy `GameSnapshot` pathway carefully before connecting anything to the live game.
+
+Do not assume that the legacy save implementation automatically serializes `BlitzSimulation`.
+
+Existing Classic settings and saved games must remain compatible.
+
+Use versioned snapshots and migration logic.
+
+Test saving, reloading and continuing a game with dragons, active sieges, political relationships and Winter Has Arrived progress.
+
+---
+
+# PART 20 — IMPLEMENTATION ORDER
+
+Work in stages.
+
+Do not attempt to implement the entire feature set through one massive rewrite.
+
+### STAGE 1 — Baseline audit
+
+- Inspect the complete project.
+- Identify the live engine.
+- Identify all existing interfaces and settings.
+- Run the existing application.
+- Run baseline checks.
+- Record any existing bugs before modifying code.
+
+### STAGE 2 — Mode architecture
+
+- Add Fantasy Mode as a separate universe.
+- Preserve Classic and Advanced Blitz.
+- Implement independent settings.
+- Add Free Play and campaign selection.
+
+### STAGE 3 — Map development
+
+- Import the two reference images.
+- Create geographic vector/path data.
+- Create actual playable land and ocean masks.
+- Add terrain.
+- Add initial ownership.
+- Add all major regions and holdings.
+- Add the strategic passage system.
+- Add sea routes.
+
+Test both maps independently.
+
+### STAGE 4 — Factions and AI
+
+- Add Great Houses.
+- Add lesser houses.
+- Add Essosi factions.
+- Add initial territories.
+- Add faction-specific resources.
+- Add faction-specific AI personalities.
+- Verify that AI behaves differently between factions.
+
+### STAGE 5 — Fantasy economy and military
+
+- Add fantasy buildings.
+- Add armies and unit types.
+- Add medieval siege equipment.
+- Add ship classes.
+- Add special weapons.
+- Integrate naval warfare.
+- Integrate resource production.
+
+### STAGE 6 — Political systems
+
+- House Prestige.
+- Vassalage.
+- Royal Treasury.
+- Taxation.
+- Marriages.
+- Claims.
+- Succession.
+- House extinction.
+- Rebellions.
+- Diplomatic relationships.
+
+### STAGE 7 — Logistics, passes and sieges
+
+- Mountain movement restrictions.
+- Fortified passages.
+- Supply routes.
+- Winter logistics.
+- Smuggling.
+- Siege progression.
+- Castle defence.
+
+### STAGE 8 — Dragons
+
+- Dragon ownership.
+- Eggs and hatching.
+- Growth.
+- Riders.
+- Dragon combat.
+- Anti-dragon equipment.
+- Age of Dragons scenarios.
+
+### STAGE 9 — Campaign implementation
+
+Build each of the four campaigns separately.
+
+Special attention must be given to all phases of Winter Has Arrived.
+
+### STAGE 10 — Interface and polish
+
+- Fantasy setup.
+- Map selection.
+- Faction picker.
+- Thematic interface.
+- Political panels.
+- Dragons.
+- Events.
+- Campaign progress.
+- Chronicle.
+- Audio and effects.
+
+### STAGE 11 — Saves, testing and balancing
+
+Complete functionality and compatibility tests.
+
+Do not declare the project complete just because the UI renders.
+
+Every implemented button and setting must work.
+
+---
+
+# PART 21 — PERFORMANCE AND STABILITY
+
+The existing game uses a real-time pixel simulation.
+
+The new systems must not destroy its performance.
+
+Requirements:
+
+- Use efficient typed arrays where appropriate.
+- Avoid allocating large objects every simulation tick.
+- Avoid expensive full-world calculations on every frame.
+- Use timers and staggered AI updates.
+- Cache terrain and geographical computations.
+- Avoid unnecessary React rerenders.
+- Avoid creating a separate simulation loop for each fantasy feature.
+- Use efficient map rendering.
+- Ensure dragons and ships can move without excessive canvas overhead.
+- Ensure the Known World map remains responsive at larger settings.
+- Avoid memory leaks.
+- Preserve frame-rate-independent simulation behaviour.
+
+The campaign system and political calculations should operate on their own sensible update intervals.
+
+Do not evaluate every house's full diplomatic and economic state every animation frame.
+
+---
+
+# PART 22 — MANDATORY TESTS AND ACCEPTANCE CRITERIA
+
+Before declaring the implementation complete, test the following.
+
+## Classic Blitz regression
+
+1. Classic Blitz starts.
+2. Advanced Blitz starts.
+3. All existing maps work.
+4. Existing expansion waves behave correctly.
+5. All 12 expansion designs work.
+6. All seven expansion sliders work.
+7. Troop-send percentages work.
+8. Auto-expand works.
+9. Existing buildings work.
+10. Existing diplomacy works.
+11. Existing AI works.
+12. Existing naval features work.
+13. Existing victory conditions work.
+
+No regression is acceptable.
+
+## Fantasy Free Play tests
+
+1. Westeros Only loads.
+2. Entire Known World loads.
+3. Both maps preserve their correct proportions.
+4. House selection works.
+5. Starting borders match the selected scenario.
+6. Land and sea ownership work.
+7. Armies expand across valid terrain.
+8. Mountain barriers and passages work.
+9. Ports and naval routes work.
+10. Strategic locations provide their bonuses.
+11. House-specific AI behaves differently.
+12. The original expansion controls work.
+
+## Political tests
+
+1. Prestige increases after achievements.
+2. Prestige decreases after appropriate defeats or betrayals.
+3. Royal taxation generates revenue.
+4. Vassal loyalty reacts to taxation.
+5. Marriages affect diplomacy.
+6. Claims and succession work.
+7. House extinction transfers territory appropriately.
+8. A new ruling house can take control of the Iron Throne.
+
+## Military tests
+
+1. Different unit types have different characteristics.
+2. Siege weapons reduce siege duration.
+3. Major castles are difficult to capture.
+4. A relief army can break a siege.
+5. Longships and other ships use valid routes.
+6. Naval battles produce actual consequences.
+7. Smuggling can bypass some blockades.
+8. Enemy fleets can intercept smugglers.
+9. Supply shortages influence military effectiveness.
+
+## Dragon tests
+
+1. Dragon unlocking conditions work.
+2. Dragon eggs and hatching work where applicable.
+3. Dragons grow.
+4. Dragons can move independently.
+5. Dragons can engage enemy forces.
+6. Dragons have cooldowns and vulnerabilities.
+7. Anti-dragon defences work.
+8. Dragon losses persist.
+9. Age of Dragons scenarios initialise correctly.
+
+## Winter Has Arrived tests
+
+1. The required dominance condition works.
+2. The campaign can begin.
+3. Each phase transitions correctly.
+4. The White Walkers have independent AI.
+5. The undead army can expand.
+6. The Wall has functioning defences.
+7. The supernatural enemy can capture territory.
+8. The player can organise multiple fronts.
+9. The final confrontation has meaningful victory conditions.
+10. The aftermath and campaign victory work.
+
+## Save tests
+
+1. Classic saves continue to work.
+2. Fantasy saves work independently.
+3. The selected map persists.
+4. Faction relationships persist.
+5. Prestige persists.
+6. Treasury persists.
+7. Dragon state persists.
+8. Siege state persists.
+9. Winter campaign state persists.
+10. Reloaded simulation continues without corrupting the map.
+
+Run:
+
+- `npm run lint`
+- `npm run build`
+- Existing simulation and diplomacy test scripts.
+- New Fantasy-specific tests.
+
+Fix all new TypeScript errors, runtime exceptions and broken interactions.
+
+Do not weaken TypeScript checks to hide problems.
+
+---
+
+# PART 23 — FINAL DELIVERY REQUIREMENTS
+
+I expect a finished implementation, not merely a design document or a collection of mock screens.
+
+The final result should have:
+
+1. Original Classic Blitz intact.
+2. Original Advanced Blitz intact.
+3. New Fantasy Mode.
+4. Westeros Only playable map.
+5. Entire Known World playable map.
+6. Four campaign experiences.
+7. Complete fantasy faction roster.
+8. Distinctive faction-specific AI.
+9. Medieval military forces.
+10. Naval warfare.
+11. Strategic resources and landmarks.
+12. House reputation.
+13. Royal Treasury.
+14. Vassalage and politics.
+15. Supply lines.
+16. Strategic passes and crossings.
+17. Smuggling.
+18. House extinction.
+19. Siege warfare.
+20. Dragons.
+21. Winter Has Arrived with multiple phases.
+22. Complete pre-game configuration and expansion controls.
+23. Separate Fantasy saves.
+24. Functional visual and audio presentation.
+25. Thorough regression tests.
+
+Provide a final implementation report explaining:
+
+- What was changed.
+- What new files were created.
+- What existing files were modified.
+- How Classic Blitz was protected.
+- What is fully implemented.
+- What could not be implemented.
+- What tests were run.
+- Any remaining issues.
+
+Do not claim that any feature works unless it has actually been implemented and tested.
+
+# MOST IMPORTANT FINAL INSTRUCTION
+
+The result must still FEEL LIKE MY ORIGINAL CLASSIC BLITZ GAME.
+
+The player should still enjoy the fast, satisfying, real-time territorial expansion that made the original game interesting.
+
+But instead of watching modern countries expand with modern forces, the player should experience:
+
+- The Starks fighting the Lannisters.
+- The Greyjoys raiding the coasts.
+- The Martells defending the deserts.
+- The Arryns controlling the mountain approaches.
+- The Tyrells using their wealth and agricultural power.
+- The Targaryens eventually commanding dragons.
+- The Free Cities competing for trade and dominance.
+- The Dothraki sweeping across the open plains.
+- Powerful castles resisting prolonged sieges.
+- Houses gaining and losing prestige.
+- Kings collecting taxes from their vassals.
+- Armies struggling with winter supply.
+- Naval fleets fighting for the Stepstones.
+- Great dynasties rising and going extinct.
+- And finally, an enormous supernatural war when Winter Has Arrived.
+
+I want a living, unpredictable world in which every playthrough can tell a different story.
+
+Build this as a polished, stable, deeply playable expansion of World Conquest Blitz.
+
+**Preserve the core. Transform the universe. Do not sacrifice either.**

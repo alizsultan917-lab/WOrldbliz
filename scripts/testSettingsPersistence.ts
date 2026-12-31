@@ -175,4 +175,72 @@ assert.equal(sim.autoExpand, true);
 assert.equal(sim.sendPercent, 0.25);
 console.log('✓ Test 5: BlitzSimulation directly inherits saved expansionDesign, controls, autoExpand, and sendPercent');
 
+// 6. Verify economyTuning persistence, sanitization, rate math, and escalating emergency troops
+mockStorage.clear();
+saveConfigPatch({
+  worldSize: 'compact',
+  economyTuning: {
+    troopRateMult: 2.0,
+    goldRateMult: 1.5,
+    landTroopCapMult: 2.0,
+    landGoldRateMult: 2.0,
+    cityTroopCapBonus: 40_000,
+    factoryGoldBonus: 6_000,
+    emergencyBaseCooldownSec: 15,
+    emergencyCooldownStepSec: 10,
+    emergencyCostIncreasePct: 50,
+    emergencyTroopsPct: 30,
+    emergencyBaseCost: 100_000,
+  },
+});
+const tunedCfg = loadSavedSettings().config;
+assert.equal(tunedCfg.economyTuning?.troopRateMult, 2.0);
+assert.equal(tunedCfg.economyTuning?.cityTroopCapBonus, 40_000);
+assert.equal(tunedCfg.economyTuning?.emergencyCooldownStepSec, 10);
+assert.equal(tunedCfg.economyTuning?.emergencyCostIncreasePct, 50);
+assert.equal(tunedCfg.economyTuning?.emergencyTroopsPct, 30);
+
+const baseSim = new BlitzSimulation({
+  mapRegion: 'procedural',
+  worldSize: 'compact',
+  startingEra: 'modern',
+  matchDurationMinutes: 30,
+  goalAreaPercent: 80,
+  difficulty: 'normal',
+  playerCountryName: 'United States',
+  playerCountryCode: 'US',
+  seed: 77,
+});
+const tunedSim = new BlitzSimulation({
+  ...tunedCfg,
+  mapRegion: 'procedural',
+  worldSize: 'compact',
+  startingEra: 'modern',
+  playerCountryName: 'United States',
+  playerCountryCode: 'US',
+  seed: 77,
+});
+baseSim.startNow();
+tunedSim.startNow();
+baseSim.recomputeNationRates(baseSim.getPlayer());
+tunedSim.recomputeNationRates(tunedSim.getPlayer());
+assert.ok(tunedSim.getPlayer().pixels > 0, 'Player should own starting land after startNow()');
+assert.ok(tunedSim.getPlayer().troopCap > baseSim.getPlayer().troopCap, 'landTroopCapMult should raise troopCap');
+assert.ok(tunedSim.getPlayer().troopRate > baseSim.getPlayer().troopRate, 'troopRateMult should raise troopRate');
+assert.ok(tunedSim.getPlayer().goldRate > baseSim.getPlayer().goldRate, 'goldRateMult + landGoldRateMult should raise goldRate');
+
+// Test escalating emergency troops button (#1 -> #2)
+const tp = tunedSim.getPlayer();
+tp.gold = 1_000_000;
+tp.troops = 0;
+assert.equal(tunedSim.getEmergencyTroopsCost(), 100_000);
+assert.equal(tunedSim.getEmergencyTroopsCooldownDuration(), 15);
+assert.ok(tunedSim.buyEmergencyTroops(), 'First emergency reinforcement should succeed');
+assert.equal(tp.gold, 900_000);
+assert.equal(tunedSim.emergencyTroopsCooldownRemaining, 15);
+assert.equal(tunedSim.getEmergencyTroopsCost(), 150_000, 'Cost should increase by +50% after 1st use');
+assert.equal(tunedSim.getEmergencyTroopsCooldownDuration(), 25, 'Cooldown should increase by +10s after 1st use');
+assert.ok(tp.troops >= Math.round(tp.troopCap * 0.29), 'Supplied troops should be ~30% of troopCap');
+console.log('✓ Test 6: Economy, landmass, building, and escalating emergency troops sliders work accurately');
+
 console.log('🎉 All Settings Persistence Tests Passed!');

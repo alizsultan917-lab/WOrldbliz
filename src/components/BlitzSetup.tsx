@@ -1,18 +1,34 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Clock, Globe2, HelpCircle, Infinity as InfinityIcon, Search, Shield, Swords, Target } from 'lucide-react';
-import { DEFAULT_EXPANSION_CONTROLS } from '../config/blitzConfig';
+import { Clock, Flame, Globe2, HelpCircle, Infinity as InfinityIcon, Search, Shield, Swords, Target } from 'lucide-react';
+import {
+  BLITZ_SIM_CONFIG,
+  DEFAULT_ECONOMY_TUNING,
+  DEFAULT_EXPANSION_CONTROLS,
+  sanitizeAdvancedAIThreshold,
+} from '../config/blitzConfig';
 import { BLITZ_COUNTRIES } from '../data/blitzCountries';
 import { BLITZ_ERAS, ERA_ORDER } from '../data/blitzEras';
 import { loadSavedSettings, saveConfigPatch } from '../utils/settingsStorage';
+import { EconomyTuningPanel } from './EconomyTuningPanel';
 import { ExpansionControlsPanel } from './ExpansionControlsPanel';
-import type { BlitzConfig, DifficultyId, EraId, ExpansionControlsConfig, ExpansionDesignId, MapRegionId, WorldSizeId } from '../types/blitz';
+import type {
+  BlitzConfig,
+  DifficultyId,
+  EconomyTuningConfig,
+  EraId,
+  ExpansionControlsConfig,
+  ExpansionDesignId,
+  MapRegionId,
+  WorldSizeId,
+} from '../types/blitz';
 
 interface BlitzSetupProps {
   onLaunch: (config: BlitzConfig) => void;
   onShowHelp: () => void;
+  onSwitchToFantasy?: () => void;
 }
 
-export const BlitzSetup: React.FC<BlitzSetupProps> = ({ onLaunch, onShowHelp }) => {
+export const BlitzSetup: React.FC<BlitzSetupProps> = ({ onLaunch, onShowHelp, onSwitchToFantasy }) => {
   const [config, setConfig] = useState<BlitzConfig>(() => loadSavedSettings().config);
   const [search, setSearch] = useState('');
 
@@ -57,13 +73,24 @@ export const BlitzSetup: React.FC<BlitzSetupProps> = ({ onLaunch, onShowHelp }) 
               <p className="text-xs text-slate-400">Real-world nations · 1.5× high-density frontier · 3 historical ages</p>
             </div>
           </div>
-          <button
-            onClick={onShowHelp}
-            className="px-3 py-1.5 rounded border border-slate-600 text-xs text-slate-200 hover:border-[#F3C63F] flex items-center gap-1.5 cursor-pointer"
-          >
-            <HelpCircle className="w-4 h-4" />
-            How to play
-          </button>
+          <div className="flex items-center gap-2">
+            {onSwitchToFantasy && (
+              <button
+                onClick={onSwitchToFantasy}
+                className="px-3 py-1.5 rounded bg-[#2B2012] border border-[#C9A255]/70 text-xs font-semibold text-[#F5E4B8] hover:bg-[#3A2B18] flex items-center gap-1.5 cursor-pointer"
+              >
+                <Flame className="w-3.5 h-3.5 text-amber-400" />
+                Fantasy Mode
+              </button>
+            )}
+            <button
+              onClick={onShowHelp}
+              className="px-3 py-1.5 rounded border border-slate-600 text-xs text-slate-200 hover:border-[#F3C63F] flex items-center gap-1.5 cursor-pointer"
+            >
+              <HelpCircle className="w-4 h-4" />
+              How to play
+            </button>
+          </div>
         </div>
 
         {/* Body */}
@@ -111,6 +138,85 @@ export const BlitzSetup: React.FC<BlitzSetupProps> = ({ onLaunch, onShowHelp }) 
                   </p>
                 </button>
               </div>
+              {(config.gameplayMode ?? 'classic') === 'classic' && (() => {
+                const dur = Math.max(60, Math.min(900, Math.round(config.allianceDurationSec ?? 180)));
+                const mins = Math.floor(dur / 60);
+                const secs = dur % 60;
+                const formatted = secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+                return (
+                  <div className="mt-2.5 p-2.5 rounded border border-emerald-500/40 bg-[#0C1D2E]">
+                    <div className="flex items-center justify-between text-xs font-semibold text-slate-100 mb-1">
+                      <span className="flex items-center gap-1.5">
+                        <Shield className="w-3.5 h-3.5 text-emerald-400" />
+                        Alliance Duration (Classic)
+                      </span>
+                      <span className="font-mono-num text-emerald-300 text-xs font-bold">
+                        {formatted} ({dur}s)
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={60}
+                      max={900}
+                      step={15}
+                      value={dur}
+                      onChange={(e) => setConfig((p) => ({ ...p, allianceDurationSec: Number(e.target.value) }))}
+                      className="atlas-slider w-full"
+                    />
+                    <p className="text-[10px] leading-snug text-slate-300/85 mt-1">
+                      Renewable during the final <span className="text-amber-300 font-semibold">50s</span>. In Classic Mode, only you can break or betray an alliance.
+                    </p>
+                  </div>
+                );
+              })()}
+              {(() => {
+                const thr = sanitizeAdvancedAIThreshold(config.advancedAIActivationThreshold);
+                return (
+                  <div className="mt-2.5 p-2.5 rounded border border-sky-500/35 bg-[#0C182B]">
+                    <div className="flex items-center justify-between text-xs font-semibold text-slate-100 mb-1">
+                      <span>Advanced AI Threshold (Major Powers)</span>
+                      <span className="font-mono-num text-[#F3C63F] text-xs font-bold">
+                        &le; {thr} powers
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="range"
+                        min={BLITZ_SIM_CONFIG.minAdvancedAIThreshold}
+                        max={BLITZ_SIM_CONFIG.maxAdvancedAIThreshold}
+                        step={1}
+                        value={thr}
+                        onChange={(e) =>
+                          setConfig((p) => ({
+                            ...p,
+                            advancedAIActivationThreshold: sanitizeAdvancedAIThreshold(Number(e.target.value)),
+                          }))
+                        }
+                        className="atlas-slider flex-1"
+                      />
+                      <div className="flex items-center gap-1 shrink-0">
+                        {[7, 10, 15].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setConfig((p) => ({ ...p, advancedAIActivationThreshold: preset }))}
+                            className={`px-1.5 py-0.5 rounded border text-[10px] font-mono-num font-bold cursor-pointer ${
+                              thr === preset
+                                ? 'bg-[#F3C63F] border-[#FFF3C4] text-[#101824]'
+                                : 'bg-[#0E1E36] border-slate-700 text-slate-300 hover:border-slate-500'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <p className="text-[10px] leading-snug text-slate-300/80 mt-1">
+                      Nations use fast Tier 1 local AI until surviving major powers drop to {thr} or fewer, then major powers step up to full Tier 2 strategy (default 15).
+                    </p>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Map Region */}
@@ -237,6 +343,41 @@ export const BlitzSetup: React.FC<BlitzSetupProps> = ({ onLaunch, onShowHelp }) 
               />
             </div>
 
+            {/* Combat Expansion Time (prominent reaction-window slider) */}
+            {(() => {
+              const cVal = config.expansionControls?.combatExpansionTime ?? DEFAULT_EXPANSION_CONTROLS.combatExpansionTime;
+              return (
+                <div className="rounded border border-emerald-400/55 bg-[#0C212A]/90 px-3 py-2">
+                  <div className="flex items-center justify-between text-xs font-semibold text-emerald-100 mb-1">
+                    <span>Combat Expansion Time</span>
+                    <span className="font-mono-num text-[#F3C63F] text-sm">
+                      {cVal.toFixed(2).replace(/\.00$/, '.0')}×
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={20}
+                    step={0.25}
+                    value={cVal}
+                    onChange={(e) =>
+                      setConfig((p) => ({
+                        ...p,
+                        expansionControls: {
+                          ...(p.expansionControls ?? DEFAULT_EXPANSION_CONTROLS),
+                          combatExpansionTime: Number(e.target.value),
+                        },
+                      }))
+                    }
+                    className="atlas-slider w-full"
+                  />
+                  <div className="text-[10px] text-emerald-200/80 mt-0.5">
+                    Higher values slow enemy capture speed so defenders have time to react.
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* AI Difficulty */}
             <div>
               <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200 mb-2">
@@ -335,6 +476,26 @@ export const BlitzSetup: React.FC<BlitzSetupProps> = ({ onLaunch, onShowHelp }) 
               Play Blitz ({BLITZ_ERAS[config.startingEra].name})
             </button>
           </div>
+        </div>
+
+        {/* Dedicated Pre-Game Economy, Growth & Reinforcement Sliders Section */}
+        <div className="px-5 sm:px-6 pb-4 pt-4 border-t border-slate-800/90 bg-[#0D1829]/80">
+          <EconomyTuningPanel
+            theme="classic"
+            tuning={config.economyTuning ?? DEFAULT_ECONOMY_TUNING}
+            onChange={(key: keyof EconomyTuningConfig, val: number) =>
+              setConfig((p) => ({
+                ...p,
+                economyTuning: { ...(p.economyTuning ?? DEFAULT_ECONOMY_TUNING), [key]: val },
+              }))
+            }
+            onReset={() =>
+              setConfig((p) => ({
+                ...p,
+                economyTuning: { ...DEFAULT_ECONOMY_TUNING },
+              }))
+            }
+          />
         </div>
 
         {/* Territorial Expansion Behavior & 7 Dials */}

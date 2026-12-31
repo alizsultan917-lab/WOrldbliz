@@ -12,6 +12,19 @@ export class SeaRouter {
   private gh: number;
   private passable: Uint8Array;
   private openBonus: Float32Array; // lower cost in open water so ships hug natural shipping lanes
+  private waterCompId: Int32Array;
+
+  // Reusable A* scratch buffers (zero per-call typed array allocations)
+  private gScoreBuf: Float32Array;
+  private cameFromBuf: Int32Array;
+  private visitGenBuf: Int32Array;
+  private closedGenBuf: Int32Array;
+  private heapIdxBuf: Int32Array;
+  private heapFBuf: Float32Array;
+  private currentGen = 0;
+
+  // Static ocean topology route cache keyed by coarse (sIdx, eIdx)
+  private routeCache = new Map<number, [number, number][] | null>();
 
   constructor(map: BlitzMapData, cellSize = 4) {
     this.map = map;
@@ -21,6 +34,13 @@ export class SeaRouter {
     const total = this.gw * this.gh;
     this.passable = new Uint8Array(total);
     this.openBonus = new Float32Array(total);
+    this.waterCompId = new Int32Array(total);
+    this.gScoreBuf = new Float32Array(total);
+    this.cameFromBuf = new Int32Array(total);
+    this.visitGenBuf = new Int32Array(total);
+    this.closedGenBuf = new Int32Array(total);
+    this.heapIdxBuf = new Int32Array(Math.max(1024, total));
+    this.heapFBuf = new Float32Array(Math.max(1024, total));
 
     for (let gy = 0; gy < this.gh; gy++) {
       for (let gx = 0; gx < this.gw; gx++) {
@@ -50,6 +70,36 @@ export class SeaRouter {
           this.openBonus[gi] = maxCoast >= 5 ? 0 : maxCoast >= 3 ? 0.14 : 0.45;
         }
       }
+    }
+
+    // Label 8-connected ocean basins (matching A* diagonal corner rules) for O(1) unreachable rejection
+    const compQueue = this.cameFromBuf;
+    let nextComp = 1;
+    const { gw, gh } = this;
+    for (let start = 0; start < total; start++) {
+      if (!this.passable[start] || this.waterCompId[start] !== 0) continue;
+      let qHead = 0;
+      let qTail = 0;
+      compQueue[qTail++] = start;
+      this.waterCompId[start] = nextComp;
+      while (qHead < qTail) {
+        const cur = compQueue[qHead++];
+        const cx = cur % gw;
+        const cy = (cur / gw) | 0;
+        for (let d = 0; d < 8; d++) {
+          const dx = d === 0 || d === 4 || d === 6 ? 1 : d === 1 || d === 5 || d === 7 ? -1 : 0;
+          const dy = d === 2 || d === 4 || d === 5 ? 1 : d === 3 || d === 6 || d === 7 ? -1 : 0;
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue;
+          const ni = ny * gw + nx;
+          if (!this.passable[ni] || this.waterCompId[ni] !== 0) continue;
+          if (d >= 4 && (!this.passable[cy * gw + nx] || !this.passable[ny * gw + cx])) continue;
+          this.waterCompId[ni] = nextComp;
+          compQueue[qTail++] = ni;
+        }
+      }
+      nextComp++;
     }
   }
 
@@ -111,19 +161,53 @@ export class SeaRouter {
       ];
     }
 
-    const gScore = new Float32Array(total);
-    gScore.fill(1e9);
-    const cameFrom = new Int32Array(total);
-    cameFrom.fill(-1);
-    const closed = new Uint8Array(total);
+    // O(1) basin rejection: never expand 18,000 A* nodes across disconnected lakes/seas!
+    if (this.waterCompId[sIdx] === 0 || this.waterCompId[sIdx] !== this.waterCompId[eIdx]) {
+      return null;
+    }
 
-    // Binary min-heap of [nodeIdx, fScore]
-    const heapIdx: number[] = [];
-    const heapF: number[] = [];
+    // Fast static ocean route cache lookup (cloning endpoints so callers may mutate beaching point)
+    const cacheKey = sIdx * total + eIdx;
+    if (this.routeCache.has(cacheKey)) {
+      const cached = this.routeCache.get(cacheKey);
+      if (!cached) return null;
+      const copy: [number, number][] = [[startX, startY]];
+      for (let i = 1; i < cached.length - 1; i++) {
+        copy.push([cached[i][0], cached[i][1]]);
+      }
+      copy.push([endX, endY]);
+      return copy;
+    }
+
+    this.currentGen++;
+    if (this.currentGen >= 0x7fffffff) {
+      this.visitGenBuf.fill(0);
+      this.closedGenBuf.fill(0);
+      this.currentGen = 1;
+    }
+    const gen = this.currentGen;
+    const gScore = this.gScoreBuf;
+    const cameFrom = this.cameFromBuf;
+    const visitGen = this.visitGenBuf;
+    const closedGen = this.closedGenBuf;
+
+    let heapIdx = this.heapIdxBuf;
+    let heapF = this.heapFBuf;
+    let heapLen = 0;
+
     const push = (node: number, f: number) => {
-      let i = heapIdx.length;
-      heapIdx.push(node);
-      heapF.push(f);
+      if (heapLen >= heapIdx.length) {
+        const nextCap = heapIdx.length * 2;
+        const ni = new Int32Array(nextCap);
+        ni.set(heapIdx);
+        const nf = new Float32Array(nextCap);
+        nf.set(heapF);
+        heapIdx = this.heapIdxBuf = ni;
+        heapF = this.heapFBuf = nf;
+      }
+      let i = heapLen++;
+      heapIdx[i] = node;
+      heapF[i] = f;
       while (i > 0) {
         const p = (i - 1) >> 1;
         if (heapF[p] <= heapF[i]) break;
@@ -138,19 +222,17 @@ export class SeaRouter {
     };
     const pop = (): number => {
       const top = heapIdx[0];
-      const lastI = heapIdx.pop()!;
-      const lastF = heapF.pop()!;
-      if (heapIdx.length > 0) {
-        heapIdx[0] = lastI;
-        heapF[0] = lastF;
+      heapLen--;
+      if (heapLen > 0) {
+        heapIdx[0] = heapIdx[heapLen];
+        heapF[0] = heapF[heapLen];
         let i = 0;
-        const len = heapIdx.length;
         while (true) {
           let best = i;
           const l = (i << 1) + 1;
           const r = l + 1;
-          if (l < len && heapF[l] < heapF[best]) best = l;
-          if (r < len && heapF[r] < heapF[best]) best = r;
+          if (l < heapLen && heapF[l] < heapF[best]) best = l;
+          if (r < heapLen && heapF[r] < heapF[best]) best = r;
           if (best === i) break;
           const ti = heapIdx[i];
           const tf = heapF[i];
@@ -170,32 +252,27 @@ export class SeaRouter {
       return Math.max(dx, dy) + 0.4142 * Math.min(dx, dy);
     };
 
+    visitGen[sIdx] = gen;
     gScore[sIdx] = 0;
+    cameFrom[sIdx] = -1;
     push(sIdx, h(sCell[0], sCell[1]));
 
-    const DIRS: [number, number, number][] = [
-      [1, 0, 1],
-      [-1, 0, 1],
-      [0, 1, 1],
-      [0, -1, 1],
-      [1, 1, 1.4142],
-      [-1, 1, 1.4142],
-      [1, -1, 1.4142],
-      [-1, -1, 1.4142],
-    ];
+    const DX = [1, -1, 0, 0, 1, -1, 1, -1];
+    const DY = [0, 0, 1, -1, 1, 1, -1, -1];
+    const DCOST = [1, 1, 1, 1, 1.4142, 1.4142, 1.4142, 1.4142];
 
     let found = false;
     let expanded = 0;
-    const maxExpanded = 18000;
+    const maxExpanded = Math.min(18000, Math.max(6000, total));
 
-    while (heapIdx.length > 0 && expanded < maxExpanded) {
+    while (heapLen > 0 && expanded < maxExpanded) {
       const cur = pop();
-      if (closed[cur]) continue;
+      if (closedGen[cur] === gen) continue;
       if (cur === eIdx) {
         found = true;
         break;
       }
-      closed[cur] = 1;
+      closedGen[cur] = gen;
       expanded++;
 
       const cx = cur % gw;
@@ -203,25 +280,31 @@ export class SeaRouter {
       const curG = gScore[cur];
 
       for (let d = 0; d < 8; d++) {
-        const nx = cx + DIRS[d][0];
-        const ny = cy + DIRS[d][1];
+        const nx = cx + DX[d];
+        const ny = cy + DY[d];
         if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue;
         const ni = ny * gw + nx;
-        if (closed[ni] || !this.passable[ni]) continue;
+        if (closedGen[ni] === gen || !this.passable[ni]) continue;
         // Prevent cutting diagonally across land corners!
         if (d >= 4) {
           if (!this.passable[cy * gw + nx] || !this.passable[ny * gw + cx]) continue;
         }
-        const ng = curG + DIRS[d][2] + this.openBonus[ni];
-        if (ng < gScore[ni]) {
+        const ng = curG + DCOST[d] + this.openBonus[ni];
+        if (visitGen[ni] !== gen || ng < gScore[ni]) {
+          visitGen[ni] = gen;
           gScore[ni] = ng;
           cameFrom[ni] = cur;
-          push(ni, ng + h(nx, ny));
+          push(ni, ng + h(nx, ny) * 1.15);
         }
       }
     }
 
-    if (!found) return null;
+    if (!found) {
+      if (this.routeCache.size < 2048) {
+        this.routeCache.set(cacheKey, null);
+      }
+      return null;
+    }
 
     // Reconstruct raw cell centers
     const raw: [number, number][] = [];
@@ -256,6 +339,16 @@ export class SeaRouter {
       smoothed.push(raw[next]);
       anchor = next;
     }
+
+    if (this.routeCache.size >= 2048) {
+      // Evict oldest entry in O(1)
+      const firstKey = this.routeCache.keys().next().value;
+      if (firstKey !== undefined) this.routeCache.delete(firstKey);
+    }
+    this.routeCache.set(
+      cacheKey,
+      smoothed.map((pt) => [pt[0], pt[1]])
+    );
 
     return smoothed;
   }
